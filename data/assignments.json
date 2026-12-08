@@ -1,0 +1,11 @@
+[
+  {
+    "assignment_id": "assignment-01",
+    "allowed_template": "from typing import Iterable\n\ndef solve(values: Iterable[int]) -> int:\n    return sum(x * x for x in values if x >= 0)\n",
+    "requirements": [
+      "Функция solve принимает iterable целых чисел.",
+      "Отрицательные значения не учитываются.",
+      "Возвращается сумма квадратов неотрицательных значений."
+    ]
+  }
+]
