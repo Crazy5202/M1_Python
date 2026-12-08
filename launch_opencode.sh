@@ -1,0 +1,1 @@
+ai-bwrap_changed opencode --clipboard
