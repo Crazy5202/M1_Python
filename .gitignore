@@ -5,3 +5,5 @@
 
 .env
 .secrets
+
+launch_opencode.sh
