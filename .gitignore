@@ -7,3 +7,5 @@
 .secrets
 
 launch_opencode.sh
+.ignore
+docs
