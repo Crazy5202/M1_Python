@@ -12,7 +12,6 @@ from school_lab.hashing import (
 )
 from school_lab.parser import parse_submission
 
-
 SAMPLE_HASH = "7608f657e205978dccc55617a6dacfb06295412a294506646f7608e45e720ec0"
 
 

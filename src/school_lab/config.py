@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
-from typing import Mapping
+from enum import StrEnum
 
 
-class AnalysisMode(str, Enum):
+class AnalysisMode(StrEnum):
     ML = "ml"
     LLM = "llm"
 
@@ -20,7 +20,7 @@ class Settings:
     def from_env(
         cls,
         env: Mapping[str, str] | None = None,
-    ) -> "Settings":
+    ) -> Settings:
         values = os.environ if env is None else env
         raw_mode = values.get("SCHOOL_LAB_MODE", AnalysisMode.ML.value)
         try:

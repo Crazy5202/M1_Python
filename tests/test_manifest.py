@@ -52,6 +52,7 @@ def test_manifest_entries_contain_expected_hashes(
     for entry, (line_number, submission) in zip(
         manifest.submissions,
         imported,
+        strict=True,
     ):
         assert entry.source_line == line_number
         assert entry.submission_id == submission.submission_id

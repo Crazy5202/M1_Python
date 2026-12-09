@@ -16,9 +16,9 @@ from .hashing import (
     submission_hash,
 )
 from .importer import (
+    ImportedSubmission,
     ImportIssue,
     ImportResult,
-    ImportedSubmission,
     import_submissions,
     iter_jsonl,
     load_assignments,
@@ -31,7 +31,7 @@ from .manifest import (
     read_manifest,
     write_manifest,
 )
-from .models import AIDeclaration, Acceptance, Assignment, Submission
+from .models import Acceptance, AIDeclaration, Assignment, Submission
 from .parser import decode_json, parse_assignment, parse_submission
 from .repository import (
     InMemorySubmissionRepository,

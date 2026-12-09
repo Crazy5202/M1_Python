@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Sequence
 
 from .analysis import AnalysisContext, AnalysisReport, AnalysisRunner
 from .analyzers import LineCountAnalyzer, TemplateMatchAnalyzer
@@ -163,7 +163,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return args.handler(args)
+        handler = args.handler
+        if not callable(handler):
+            raise TypeError("Не задан обработчик команды")
+        result = handler(args)
+        if not isinstance(result, int):
+            raise TypeError("Обработчик команды должен вернуть int")
+        return result
     except SubmissionError as exc:
         print(
             json.dumps(exc.to_dict(), ensure_ascii=False),

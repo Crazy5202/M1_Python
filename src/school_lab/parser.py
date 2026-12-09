@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Mapping
 
 from .errors import SubmissionError
 from .models import AIDeclaration, Assignment, Submission

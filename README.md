@@ -5,11 +5,13 @@
 
 ## Требования
 
-- [uv](https://docs.astral.sh/uv/)
+[uv](https://docs.astral.sh/uv/) или другой схожий пакетный менеджер
 
 ## Установка
 
 ```bash
+uv venv
+source .venv/bin/activate
 uv sync
 ```
 

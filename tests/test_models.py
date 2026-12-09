@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError, asdict
 
 import pytest
 
-from school_lab.models import AIDeclaration, Acceptance, Assignment, Submission
+from school_lab.models import Acceptance, AIDeclaration, Assignment, Submission
 
 
 def make_submission() -> Submission:
