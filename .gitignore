@@ -8,4 +8,6 @@
 
 launch_opencode.sh
 .ignore
+
 docs
+.coverage

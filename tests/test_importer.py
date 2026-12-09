@@ -23,11 +23,11 @@ def test_import_valid_corpus(
         service,
     )
 
-    assert result.accepted_count == 12
+    assert result.accepted_count == 18
     assert result.issue_count == 0
     assert result.accepted[0].source_line == 1
-    assert result.accepted[-1].source_line == 12
-    assert len(repository) == 12
+    assert result.accepted[-1].source_line == 18
+    assert len(repository) == 18
 
 
 def test_import_invalid_corpus_continues(
@@ -142,10 +142,22 @@ def test_import_does_not_modify_source(
 def test_load_assignments(data_dir) -> None:
     assignments = load_assignments(data_dir / "assignments.json")
 
-    assert set(assignments) == {"assignment-01"}
-    assignment = assignments["assignment-01"]
-    assert assignment.allowed_template.startswith("from typing import")
-    assert len(assignment.requirements) == 3
+    assert set(assignments) == {
+        "assignment-01",
+        "assignment-02",
+        "assignment-03",
+    }
+    first = assignments["assignment-01"]
+    assert first.allowed_template.startswith("from typing import")
+    assert len(first.requirements) == 3
+
+    second = assignments["assignment-02"]
+    assert second.allowed_template.startswith("from typing import")
+    assert len(second.requirements) == 3
+
+    third = assignments["assignment-03"]
+    assert third.allowed_template.startswith("def solve(")
+    assert len(third.requirements) == 3
 
 
 def test_load_assignments_rejects_duplicate_id(

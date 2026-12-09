@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "processing_version": "lab1-v1",
   "source": "data/submissions.jsonl",
-  "submission_count": 12,
+  "submission_count": 18,
   "submissions": [
     {
       "submission_id": "sub-001",
@@ -99,6 +99,54 @@
       "source_line": 12,
       "content_hash": "ed1c7901b3fe14381e6c77cd303f0b004199f96e52f87f84731f6b40be658a09",
       "code_hash": "3d56019cd9e6313747ba3e063ea089d94e95ae7580bb109e7092b6175cb1f08d"
+    },
+    {
+      "submission_id": "sub-013",
+      "student_id": "student-012",
+      "assignment_id": "assignment-02",
+      "source_line": 13,
+      "content_hash": "1d4f831bb43d22dff576adeba96e0e00eb78831e797e02c617a47243d01ca71b",
+      "code_hash": "23a57c5faf499de434c27c693619dd35d4ccfb5de796b8bf8026805615df20e0"
+    },
+    {
+      "submission_id": "sub-014",
+      "student_id": "student-013",
+      "assignment_id": "assignment-02",
+      "source_line": 14,
+      "content_hash": "38038e5ddf51afab76a3b98d9a61b8417e9cbe6418d0e605f87ac6df32e1e24e",
+      "code_hash": "bc2ff947968e7da2ee14571ad30f44ef0afa213f22fcc4f15b38f54bb2ce8373"
+    },
+    {
+      "submission_id": "sub-015",
+      "student_id": "student-014",
+      "assignment_id": "assignment-02",
+      "source_line": 15,
+      "content_hash": "aee8c9a230736091560ca5881557d39a030a91fe6898bb9d6af252134b9c19b3",
+      "code_hash": "536cefd5a6fae445be3adb8ed64f13d7dca09823721574b750586118a5c9fc63"
+    },
+    {
+      "submission_id": "sub-016",
+      "student_id": "student-015",
+      "assignment_id": "assignment-03",
+      "source_line": 16,
+      "content_hash": "6dbeb24df397e6d2b38a5c71b613477b784b0e1f2b9bdfd426642fe35d398645",
+      "code_hash": "08ef22f8b8ec0cccd2b964fe341eec927186a1de1f8ef54f6087ff1357bec2cc"
+    },
+    {
+      "submission_id": "sub-017",
+      "student_id": "student-016",
+      "assignment_id": "assignment-03",
+      "source_line": 17,
+      "content_hash": "4f5f59bd7b8a48e4226937be791b99b64a653ccd7d8b414cbb632224695815e1",
+      "code_hash": "0d1670445b806008e4ac4e0feb07da7b976dbe748c72be8cd5f197df7945f9a8"
+    },
+    {
+      "submission_id": "sub-018",
+      "student_id": "student-017",
+      "assignment_id": "assignment-03",
+      "source_line": 18,
+      "content_hash": "d10eff58cb82e2737ec8083dde207e2bab7c883f66d5dc2a2fb97c95491878a4",
+      "code_hash": "08ef22f8b8ec0cccd2b964fe341eec927186a1de1f8ef54f6087ff1357bec2cc"
     }
   ]
 }

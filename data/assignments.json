@@ -7,5 +7,23 @@
       "Отрицательные значения не учитываются.",
       "Возвращается сумма квадратов неотрицательных значений."
     ]
+  },
+  {
+    "assignment_id": "assignment-02",
+    "allowed_template": "from typing import Iterable\n\ndef solve(values: Iterable[int]) -> int | None:\n    return max(values, default=None)\n",
+    "requirements": [
+      "Функция solve принимает iterable целых чисел.",
+      "Для пустого iterable возвращается None.",
+      "Возвращается максимальное значение без изменения исходных данных."
+    ]
+  },
+  {
+    "assignment_id": "assignment-03",
+    "allowed_template": "def solve(text: str) -> str:\n    return \" \".join(text.split()).lower()\n",
+    "requirements": [
+      "Функция solve принимает строку.",
+      "Слова разделяются одним пробелом, ведущие и замыкающие пробелы удаляются.",
+      "Результат приводится к нижнему регистру."
+    ]
   }
 ]

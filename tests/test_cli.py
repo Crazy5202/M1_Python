@@ -47,12 +47,12 @@ def test_import_command_writes_manifest(
 
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["accepted"] == 12
+    assert payload["accepted"] == 18
     assert payload["issues"] == []
     assert payload["manifest"] == str(manifest_path)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["submission_count"] == 12
+    assert manifest["submission_count"] == 18
     assert manifest["processing_version"] == "lab1-v1"
 
 
