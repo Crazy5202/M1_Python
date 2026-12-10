@@ -7,35 +7,25 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from .analysis import AnalysisContext, AnalysisReport, AnalysisRunner
-from .analyzers import LineCountAnalyzer, TemplateMatchAnalyzer
+from .analysis import AnalysisContext, AnalysisFailure, report_to_dict
+from .application import DEFAULT_ANALYZERS, build_application
 from .config import AnalysisMode, Settings
 from .errors import SubmissionError
-from .importer import import_submissions, iter_jsonl, load_assignments
+from .importer import import_submissions, load_assignments
 from .manifest import build_manifest, write_manifest
 from .parser import decode_json, parse_submission
-from .repository import InMemorySubmissionRepository
-from .service import SubmissionService
+from .sources import JSONLSource
 
 
 def _print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def _report_to_dict(report: AnalysisReport) -> dict[str, object]:
-    return {
-        "submission_id": report.submission_id,
-        "analyzer": report.analyzer,
-        "findings": list(report.findings),
-        "metrics": dict(report.metrics),
-    }
-
-
 def _accept(args: argparse.Namespace) -> int:
     path = Path(args.input)
     raw = decode_json(path.read_text(encoding="utf-8"))
-    service = SubmissionService(InMemorySubmissionRepository())
-    acceptance = service.accept(raw)
+    application = build_application()
+    acceptance = application.submission_service.accept(raw)
     _print_json(asdict(acceptance))
     return 0
 
@@ -44,8 +34,8 @@ def _import(args: argparse.Namespace) -> int:
     settings = Settings.from_env()
     processing_version = args.processing_version or settings.processing_version
     source = Path(args.source)
-    service = SubmissionService(InMemorySubmissionRepository())
-    result = import_submissions(source, service)
+    application = build_application()
+    result = import_submissions(source, application.submission_service)
 
     manifest_path = None
     if args.manifest:
@@ -61,6 +51,7 @@ def _import(args: argparse.Namespace) -> int:
     _print_json(
         {
             "accepted": result.accepted_count,
+            "duplicates": result.duplicate_count,
             "issues": [issue.to_dict() for issue in result.issues],
             "manifest": manifest_path,
         }
@@ -71,25 +62,35 @@ def _import(args: argparse.Namespace) -> int:
 def _analyze(args: argparse.Namespace) -> int:
     settings = Settings.from_env()
     mode = AnalysisMode(args.mode) if args.mode else settings.mode
-    assignments = load_assignments(Path(args.assignment))
-    runner = AnalysisRunner([LineCountAnalyzer(), TemplateMatchAnalyzer()])
+    assignment_map = load_assignments(Path(args.assignment))
+    application = build_application()
+    selected = tuple(args.analyzer) if args.analyzer else DEFAULT_ANALYZERS
 
     reports: list[dict[str, object]] = []
-    for _, line in iter_jsonl(Path(args.source)):
-        submission = parse_submission(decode_json(line))
-        assignment = assignments.get(submission.assignment_id)
-        if assignment is None:
-            raise SubmissionError(
-                "schema_error",
-                "assignment_id",
-                "Задание не найдено",
+    with JSONLSource(Path(args.source)).open() as records:
+        for record in records:
+            if record.error is not None:
+                raise record.error
+            submission = parse_submission(record.raw)
+            application.submission_service.accept_submission(submission)
+            assignment = assignment_map.get(submission.assignment_id)
+            if assignment is None:
+                raise SubmissionError(
+                    "schema_error",
+                    "assignment_id",
+                    "Задание не найдено",
+                )
+            context = AnalysisContext(
+                assignment=assignment,
+                mode=mode,
+                config_version=args.config_version or settings.config_version(),
             )
-        context = AnalysisContext(
-            assignment=assignment,
-            mode=mode,
-        )
-        for report in runner.analyze(submission, context):
-            reports.append(_report_to_dict(report))
+            for report in application.analysis_service.run_all(
+                submission.submission_id,
+                context,
+                selected,
+            ):
+                reports.append(report_to_dict(report))
 
     _print_json(reports)
     return 0
@@ -136,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     analyze_parser = subparsers.add_parser(
         "analyze",
-        help="Запустить базовые анализаторы",
+        help="Запустить анализаторы через реестр",
     )
     analyze_parser.add_argument(
         "--source",
@@ -153,6 +154,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[mode.value for mode in AnalysisMode],
         default=None,
         help="Режим анализа",
+    )
+    analyze_parser.add_argument(
+        "--config-version",
+        default=None,
+        help="Версия конфигурации анализа",
+    )
+    analyze_parser.add_argument(
+        "--analyzer",
+        action="append",
+        default=None,
+        help="Имя анализатора из реестра; можно указать несколько раз",
     )
     analyze_parser.set_defaults(handler=_analyze)
 
@@ -173,6 +185,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SubmissionError as exc:
         print(
             json.dumps(exc.to_dict(), ensure_ascii=False),
+            file=sys.stderr,
+        )
+        return 1
+    except AnalysisFailure as exc:
+        print(
+            json.dumps(
+                {
+                    "code": "analysis_error",
+                    "field": "analysis",
+                    "message": str(exc),
+                },
+                ensure_ascii=False,
+            ),
             file=sys.stderr,
         )
         return 1

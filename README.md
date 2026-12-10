@@ -1,11 +1,13 @@
-# Лабораторная 1A — приём работ и расширяемые анализаторы
+# Лабораторная 1 — Приём работ и расширяемые анализаторы
 
 Основа системы онлайн-школы: приём студенческих сдач, строгая валидация,
-неизменяемые версии работ, in-memory репозиторий и сменные анализаторы.
+неизменяемые версии работ, in-memory репозиторий, два взаимозаменяемых
+источника, отчёты анализаторов со свидетельствами и реестр фабрик.
 
 ## Требования
 
-[uv](https://docs.astral.sh/uv/) или другой схожий пакетный менеджер
+- [uv](https://docs.astral.sh/uv/) или другой схожий пакетный менеджер
+- Python 3.12 или новее
 
 ## Конфигурация виртуального окружения
 
@@ -26,6 +28,10 @@ uv run ruff check .
 uv run mypy
 ```
 
+Тесты включают unit, контрактные и интеграционные сценарии: импорт,
+повреждённый JSON, неверные типы, дубликат, конфликт, отказ анализатора,
+освобождение файла, диапазоны `evidence` и неизменность исходной сдачи.
+
 ## Команды CLI
 
 Принять одну сдачу из JSON-файла:
@@ -42,7 +48,7 @@ uv run school-lab import \
   --manifest data/manifest.json
 ```
 
-Запустить базовые анализаторы:
+Запустить анализаторы через реестр `length` и `template` (по умолчанию):
 
 ```bash
 uv run school-lab analyze \
@@ -51,11 +57,38 @@ uv run school-lab analyze \
   --mode ml
 ```
 
+Выбрать конкретные анализаторы можно несколько раз:
+
+```bash
+uv run school-lab analyze \
+  --source data/submissions.jsonl \
+  --assignment data/assignments.json \
+  --analyzer length --analyzer requirements
+```
+
 Альтернативный запуск через модуль:
 
 ```bash
 uv run python -m school_lab --help
 ```
+
+CLI печатает машинный JSON в stdout, диагностику — в stderr и возвращает
+`0` при успехе либо `1` при доменной или конфигурационной ошибке.
+
+## Конфигурация анализа
+
+Переменные окружения читает `Settings.from_env`:
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `SCHOOL_LAB_MODE` | `ml` | режим `ml` или `llm` |
+| `SCHOOL_LAB_PROCESSING_VERSION` | `lab1-v1` | версия обработки в manifest |
+| `SCHOOL_LAB_FEATURE_SCHEMA_VERSION` | `features-1` | версия схемы признаков для ML |
+| `SCHOOL_LAB_PROMPT_VERSION` | `prompt-1` | версия шаблона запроса для LLM |
+
+Версия конфигурации входит в `config_hash` отчёта. Для ML используется
+версия схемы признаков, для LLM — версия шаблона запроса. Режимы пока
+возвращают детерминированный базовый результат и не обращаются к сети.
 
 ## Структура
 
@@ -63,25 +96,81 @@ uv run python -m school_lab --help
 data/
   submissions.jsonl          корректный корпус
   invalid_submissions.jsonl  ошибочные записи
-  assignments.json            задания и разрешённые шаблоны
-  manifest.json               идентификаторы, хеши, версия обработки
+  assignments.json           задания и разрешённые шаблоны
+  manifest.json              идентификаторы, хеши, версия обработки
 
 src/school_lab/
-  errors.py       структурированные ошибки
-  models.py       доменные модели
-  parser.py       JSON-разбор и валидация схемы
-  hashing.py      канонический JSON и SHA-256
-  repository.py   Protocol и in-memory репозиторий
-  service.py      приём: accepted / duplicate / conflict
-  config.py       режимы ML / LLM
-  analysis.py     контракт анализаторов и отчёт
-  analyzers.py    подсчёт строк и сравнение с шаблоном
-  manifest.py     построение и чтение manifest
-  importer.py     импорт JSONL с продолжением после ошибок
-  cli.py          командная строка
+  errors.py           структурированные ошибки code/field/message
+  models.py           доменные модели Submission, Assignment, Acceptance
+  parser.py           JSON-разбор и явная валидация схемы
+  hashing.py          канонический JSON и SHA-256
+  repository.py       Protocol и in-memory репозиторий
+  service.py          приём: accepted / duplicate / conflict
+  sources.py          SourceRecord, InMemorySource, JSONLSource
+  importer.py         импорт с частичным успехом и номерами строк
+  config.py           режимы ML / LLM и версии конфигурации
+  analysis.py         Evidence, Finding, AnalysisReport, validate_report
+  analyzers.py        LengthAnalyzer, TemplateAnalyzer, DeclarationAnalyzer
+  registry.py         реестр фабрик анализаторов
+  analysis_service.py выбор анализатора по реестру и проверка отчёта
+  ai.py               InputPreparer, FeedbackBuilder, RequirementsAnalyzer, stub
+  application.py      явная сборка репозитория, сервисов и реестра
+  manifest.py         построение и чтение manifest
+  cli.py              командная строка
+  __main__.py         запуск через python -m school_lab
 
-tests/            поведенческие и контрактные тесты
+tests/                unit, контрактные и интеграционные тесты
+reports/lab_1_B_report.md отчёт по этапу Б
 ```
+
+## Контракт анализатора
+
+```python
+class Analyzer(Protocol):
+    @property
+    def analyzer_id(self) -> str: ...
+    @property
+    def analyzer_version(self) -> str: ...
+    def analyze(self, submission: Submission, context: AnalysisContext) -> AnalysisReport: ...
+```
+
+`AnalysisContext` передаёт `Assignment`, режим и версию конфигурации.
+`AnalysisReport` содержит `report_id`, `submission_id`, `submission_hash`,
+`analyzer_id`, `analyzer_version`, `config_hash`, `findings`, `created_at`
+и `review_required`. Каждое `Finding` имеет `kind`, `score`, `evidence` и
+объяснение. `score=None` означает отсутствие обоснованной численной оценки.
+
+`validate_report` проверяет связь отчёта с исходной версией сдачи и
+конфигурацией, допустимость `score`, тип `review_required`, формат времени
+и диапазоны `evidence`. Номера строк относятся к оригинальному `text` или
+`code`, а не к нормализованному представлению.
+
+## Источники
+
+`InMemorySource` и `JSONLSource` предоставляют одинаковый контракт
+`open() -> context manager[iterator[SourceRecord]]`. Записи сохраняют
+физический номер строки и содержат либо разобранный объект, либо `invalid_json`.
+`InMemorySource` выдаёт глубокие копии и не изменяет исходную коллекцию.
+`JSONLSource` закрывает файл при полном чтении, раннем выходе и исключении
+потребителя. Пустые физические строки пропускаются.
+
+## Анализаторы
+
+- `LengthAnalyzer` (`length`) — считает непустые строки `text` и `code`,
+  возвращает `rubric_feedback` со `score=None` и свидетельства по строкам.
+  Длина не оценивает качество решения.
+- `TemplateAnalyzer` (`template`) — ищет точные блочные совпадения с
+  `allowed_template`, возвращает `similarity` со `score=None` и отдельным
+  пояснением, что совпадение разрешено. Совпадение не доказывает плагиат.
+- `DeclarationAnalyzer` (`declaration`) — описывает принятую AI-декларацию;
+  требует ручной проверки, если студент не подтвердил результат.
+- `RequirementsAnalyzer` (`requirements`) — локальная эвристика наличия
+  объявления `solve`; поиск подстроки не доказывает корректность алгоритма.
+- `StubFeedbackAnalyzer` (`stub-feedback`) — локальная заглушка модели с тем
+  же контрактом отчёта; реальные вызовы LLM не выполняются.
+
+Новый анализатор подключается регистрацией фабрики в `AnalyzerRegistry`,
+без изменения `AnalysisService`.
 
 ## Правила
 
@@ -91,3 +180,8 @@ tests/            поведенческие и контрактные тест�
 - Новая версия работы получает новый `submission_id`.
 - Ошибка одной строки JSONL не останавливает импорт остальных строк.
 - `ai_declaration` не используется как метка происхождения текста.
+- Импорт атомарен на уровне одной сдачи, а не всего файла.
+- `evidence` ссылается на исходные строки; `strip()` применяется только
+  для проверки непустоты, но не переписывает сохранённый текст.
+- Шаблон сравнивается точным блоком строк без нормализации пробелов;
+  конечный перевод строки не создаёт дополнительную строку.

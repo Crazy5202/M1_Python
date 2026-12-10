@@ -99,12 +99,42 @@ def test_analyze_command(
     assert exit_code == 0
     reports = json.loads(capsys.readouterr().out)
     assert len(reports) == 2
-    assert [report["analyzer"] for report in reports] == [
-        "line_count",
-        "template_match",
+    assert [report["analyzer_id"] for report in reports] == [
+        "length",
+        "template",
     ]
-    assert reports[0]["metrics"] == {"line_count": 4}
-    assert reports[1]["findings"] == ["template_match"]
+    assert reports[0]["findings"][0]["kind"] == "rubric_feedback"
+    assert reports[0]["findings"][0]["score"] is None
+    assert reports[1]["findings"][0]["kind"] == "similarity"
+    assert reports[1]["findings"][0]["evidence"][0]["start_line"] == 1
+    assert reports[0]["config_hash"] == reports[1]["config_hash"]
+
+
+def test_analyze_command_selects_analyzer_by_registry(
+    data_dir,
+    tmp_path,
+    capsys,
+) -> None:
+    line = read_lines(data_dir / "submissions.jsonl")[0]
+    source = tmp_path / "one.jsonl"
+    source.write_text(line + "\n", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "analyze",
+            "--source",
+            str(source),
+            "--assignment",
+            str(data_dir / "assignments.json"),
+            "--analyzer",
+            "requirements",
+        ]
+    )
+
+    assert exit_code == 0
+    reports = json.loads(capsys.readouterr().out)
+    assert [report["analyzer_id"] for report in reports] == ["requirements"]
+    assert reports[0]["findings"][0]["evidence"][0]["start_line"] == 3
 
 
 def test_bad_accept_returns_error(

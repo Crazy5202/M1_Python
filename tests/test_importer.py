@@ -86,6 +86,8 @@ def test_import_duplicate_is_not_an_issue(
     result = import_submissions(path, service)
 
     assert result.accepted_count == 1
+    assert result.duplicate_count == 1
+    assert result.duplicates == ("sub-001",)
     assert result.issue_count == 0
 
 

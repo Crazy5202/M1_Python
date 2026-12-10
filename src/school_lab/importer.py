@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import SubmissionError
 from .models import Assignment, Submission
-from .parser import decode_json, parse_assignment, parse_submission
+from .parser import parse_assignment, parse_submission
 from .service import SubmissionService
+from .sources import JSONLSource, SourceRecord, SubmissionSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +36,7 @@ class ImportedSubmission:
 @dataclass(frozen=True, slots=True)
 class ImportResult:
     accepted: tuple[ImportedSubmission, ...]
+    duplicates: tuple[str, ...]
     issues: tuple[ImportIssue, ...]
 
     @property
@@ -43,54 +44,74 @@ class ImportResult:
         return len(self.accepted)
 
     @property
+    def duplicate_count(self) -> int:
+        return len(self.duplicates)
+
+    @property
     def issue_count(self) -> int:
         return len(self.issues)
 
 
-def iter_jsonl(path: Path) -> Iterator[tuple[int, str]]:
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw_line in enumerate(handle, 1):
-            line = raw_line.rstrip("\r\n")
-            if not line.strip():
+def import_source(
+    source: SubmissionSource,
+    service: SubmissionService,
+) -> ImportResult:
+    accepted: list[ImportedSubmission] = []
+    duplicates: list[str] = []
+    issues: list[ImportIssue] = []
+
+    with source.open() as records:
+        for record in records:
+            issue = _record_issue(record)
+            if issue is not None:
+                issues.append(issue)
                 continue
-            yield line_number, line
+            try:
+                submission = parse_submission(record.raw)
+                acceptance = service.accept_submission(submission)
+            except SubmissionError as exc:
+                issues.append(
+                    ImportIssue(
+                        line_number=record.line_no,
+                        code=exc.code,
+                        field=exc.field,
+                        message=exc.message,
+                    )
+                )
+                continue
+            if acceptance.status == "accepted":
+                accepted.append(
+                    ImportedSubmission(
+                        source_line=record.line_no,
+                        submission=submission,
+                    )
+                )
+            else:
+                duplicates.append(acceptance.submission_id)
+
+    return ImportResult(
+        accepted=tuple(accepted),
+        duplicates=tuple(duplicates),
+        issues=tuple(issues),
+    )
+
+
+def _record_issue(record: SourceRecord) -> ImportIssue | None:
+    if record.error is None:
+        return None
+    return ImportIssue(
+        line_number=record.line_no,
+        code=record.error.code,
+        field=record.error.field,
+        message=record.error.message,
+    )
 
 
 def import_submissions(
     path: Path,
     service: SubmissionService,
 ) -> ImportResult:
-    accepted: list[ImportedSubmission] = []
-    issues: list[ImportIssue] = []
-
-    for line_number, line in iter_jsonl(path):
-        try:
-            raw = decode_json(line)
-            submission = parse_submission(raw)
-            acceptance = service.accept_submission(submission)
-        except SubmissionError as exc:
-            issues.append(
-                ImportIssue(
-                    line_number=line_number,
-                    code=exc.code,
-                    field=exc.field,
-                    message=exc.message,
-                )
-            )
-            continue
-
-        if acceptance.status == "accepted":
-            accepted.append(
-                ImportedSubmission(
-                    source_line=line_number,
-                    submission=submission,
-                )
-            )
-
-    return ImportResult(
-        accepted=tuple(accepted),
-        issues=tuple(issues),
-    )
+    return import_source(JSONLSource(path), service)
 
 
 def load_assignments(path: Path) -> dict[str, Assignment]:
