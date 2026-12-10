@@ -7,7 +7,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "https://routerai.ru/api/v1",
-        "apiKey": "{file:.secrets/routerai_key}"
+        "apiKey": "{file:../.secrets/routerai_key}"
       },
       "models": {
         "deepseek-4.1-flash": {
@@ -29,7 +29,7 @@
         "url": "https://mcp.context7.com/mcp",
         "oauth": false,
         "headers": {
-          "CONTEXT7_API_KEY": "{file:.secrets/context7_key}"
+          "CONTEXT7_API_KEY": "{file:../.secrets/context7_key}"
         },
         "disabled": true
       }
@@ -47,5 +47,6 @@
     { "action": "external_directory", "resource": "*", "effect": "deny" }
   ],
 
-  "formatter": true
+  "formatter": true,
+  "instructions": [".opencode/AGENTS.md"]
 }
