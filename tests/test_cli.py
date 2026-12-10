@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 
+from school_lab.analysis import AnalysisContext
 from school_lab.cli import main
+from school_lab.config import AnalysisMode, Settings
+from school_lab.importer import load_assignments
 
 
 def read_lines(path):
@@ -108,6 +111,40 @@ def test_analyze_command(
     assert reports[1]["findings"][0]["kind"] == "similarity"
     assert reports[1]["findings"][0]["evidence"][0]["start_line"] == 1
     assert reports[0]["config_hash"] == reports[1]["config_hash"]
+
+
+def test_analyze_mode_selects_config_version(
+    data_dir,
+    tmp_path,
+    capsys,
+) -> None:
+    line = read_lines(data_dir / "submissions.jsonl")[0]
+    source = tmp_path / "one.jsonl"
+    source.write_text(line + "\n", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "analyze",
+            "--source",
+            str(source),
+            "--assignment",
+            str(data_dir / "assignments.json"),
+            "--mode",
+            "llm",
+            "--analyzer",
+            "length",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)[0]
+    assignment = load_assignments(data_dir / "assignments.json")["assignment-01"]
+    expected = AnalysisContext(
+        assignment=assignment,
+        mode=AnalysisMode.LLM,
+        config_version=Settings().prompt_version,
+    )
+    assert report["config_hash"] == expected.config_hash()
 
 
 def test_analyze_command_selects_analyzer_by_registry(

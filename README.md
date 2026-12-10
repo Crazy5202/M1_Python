@@ -57,7 +57,7 @@ uv run school-lab analyze \
   --mode ml
 ```
 
-Выбрать конкретные анализаторы можно несколько раз:
+Запуск с выбором конкретных анализаторов:
 
 ```bash
 uv run school-lab analyze \
@@ -120,7 +120,8 @@ src/school_lab/
   __main__.py         запуск через python -m school_lab
 
 tests/                unit, контрактные и интеграционные тесты
-reports/lab_1_B_report.md отчёт по этапу Б
+scripts/measure_lab1.py  замеры времени и сводные показатели
+reports/lab_1_report.md   отчёт по этапам A и B
 ```
 
 ## Контракт анализатора

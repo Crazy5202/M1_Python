@@ -83,7 +83,7 @@ def _analyze(args: argparse.Namespace) -> int:
             context = AnalysisContext(
                 assignment=assignment,
                 mode=mode,
-                config_version=args.config_version or settings.config_version(),
+                config_version=args.config_version or settings.config_version_for(mode),
             )
             for report in application.analysis_service.run_all(
                 submission.submission_id,

@@ -20,7 +20,11 @@ class Settings:
 
     def config_version(self) -> str:
         """Версия конфигурации анализа: схема признаков для ML, промпт для LLM."""
-        if self.mode is AnalysisMode.LLM:
+        return self.config_version_for(self.mode)
+
+    def config_version_for(self, mode: AnalysisMode) -> str:
+        """Версия конфигурации для явно выбранного режима."""
+        if mode is AnalysisMode.LLM:
             return self.prompt_version
         return self.feature_schema_version
 
