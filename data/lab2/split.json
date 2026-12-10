@@ -1,0 +1,70 @@
+{
+  "seed": 42,
+  "parts": {
+    "train": [
+      "family-max-01",
+      "family-max-02",
+      "family-max-03",
+      "family-sq-01",
+      "family-sq-02",
+      "family-tpl-max-03"
+    ],
+    "validation": [
+      "family-sq-03",
+      "family-sq-04",
+      "family-tpl-max-02",
+      "family-tpl-sq-01",
+      "family-tpl-sq-02"
+    ],
+    "test": [
+      "family-edge-comment",
+      "family-edge-invalid",
+      "family-max-04",
+      "family-tpl-max-01",
+      "family-tpl-sq-03"
+    ]
+  },
+  "submissions": {
+    "lab2-sq-02-base": "train",
+    "lab2-sq-02-formatting": "train",
+    "lab2-sq-02-rename": "train",
+    "lab2-sq-02-alternative": "train",
+    "lab2-sq-01-base": "train",
+    "lab2-sq-01-formatting": "train",
+    "lab2-sq-01-rename": "train",
+    "lab2-sq-01-alternative": "train",
+    "lab2-sq-01-repeat": "train",
+    "lab2-tpl-max-03": "train",
+    "lab2-max-01-base": "train",
+    "lab2-max-01-formatting": "train",
+    "lab2-max-01-rename": "train",
+    "lab2-max-01-alternative": "train",
+    "lab2-max-03-base": "train",
+    "lab2-max-03-formatting": "train",
+    "lab2-max-03-rename": "train",
+    "lab2-max-03-alternative": "train",
+    "lab2-max-02-base": "train",
+    "lab2-max-02-formatting": "train",
+    "lab2-max-02-rename": "train",
+    "lab2-max-02-alternative": "train",
+    "lab2-sq-04-base": "validation",
+    "lab2-sq-04-formatting": "validation",
+    "lab2-sq-04-rename": "validation",
+    "lab2-sq-04-alternative": "validation",
+    "lab2-tpl-sq-02": "validation",
+    "lab2-sq-03-base": "validation",
+    "lab2-sq-03-formatting": "validation",
+    "lab2-sq-03-rename": "validation",
+    "lab2-sq-03-alternative": "validation",
+    "lab2-tpl-sq-01": "validation",
+    "lab2-tpl-max-02": "validation",
+    "lab2-max-04-base": "test",
+    "lab2-max-04-formatting": "test",
+    "lab2-max-04-rename": "test",
+    "lab2-max-04-alternative": "test",
+    "lab2-tpl-max-01": "test",
+    "lab2-edge-invalid": "test",
+    "lab2-tpl-sq-03": "test",
+    "lab2-edge-comment": "test"
+  }
+}

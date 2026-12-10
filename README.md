@@ -186,3 +186,77 @@ class Analyzer(Protocol):
   для проверки непустоты, но не переписывает сохранённый текст.
 - Шаблон сравнивается точным блоком строк без нормализации пробелов;
   конечный перевод строки не создаёт дополнительную строку.
+
+## Лабораторная 2 — сравнение работ
+
+ЛР 2 дополняет систему и **не изменяет** корпус, схему `Submission`, manifest
+и хеши ЛР 1. Данные и разметка лежат отдельно в `data/lab2/`:
+
+| Файл | Назначение |
+|---|---|
+| `data/lab2/assignments.json` | задания с разрешённым шаблоном |
+| `data/lab2/corpus.jsonl` | 41 сдача с `family_id`, `parent_id`, `transformation` |
+| `data/lab2/pairs.jsonl` | пары с метками и частью split |
+| `data/lab2/split.json` | разбиение по семействам, сид и карта сдач |
+
+Корпус детерминированно собирает скрипт:
+
+```bash
+uv run python scripts/build_lab2_corpus.py
+```
+
+### Команды
+
+Сравнить пары и сохранить evidence:
+
+```bash
+uv run school-lab compare \
+  --method token \
+  --output reports/lab2/pairs_scored.jsonl
+```
+
+Для TF-IDF нужен `--split`: словарь и IDF обучаются только на train.
+
+Top-k кандидатов вместо всех пар:
+
+```bash
+uv run school-lab compare --top-k 5
+```
+
+Выбрать порог на validation и оценить test:
+
+```bash
+uv run school-lab evaluate --output reports/lab2/experiment.json
+```
+
+Измерить построение индекса (дополнительно `reports/lab2/benchmark.json`):
+
+```bash
+uv run school-lab benchmark --sizes 100,1000,5000 --repeats 3
+```
+
+Retrieval-кандидаты и проверенный ответ по рубрике:
+
+```bash
+uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
+```
+
+### Представление и правила
+
+- Признаки — 3-граммы токенов `tokenize`; пробелы и комментарии не влияют.
+- Окна, пересекающиеся со строками разрешённого шаблона, исключаются целиком;
+  токены не удаляются и заново не склеиваются.
+- Jaccard возвращает `None` при пустом объединении, `0` при одном пустом
+  множестве; некорректный Python даёт `invalid_source`.
+- Разбиение выполняется по `family_id`, поэтому варианты одного семейства не
+  попадают в разные части; порог подбирается на validation, метрики — на test.
+- `abstention` (`score = None`) не считается отрицательным ответом и
+  показывается отдельными полями `abstention_rate`, `positive_abstentions`,
+  `recall_all_positives`.
+- `feedback` сначала измеримо отбирает кандидатов, затем проверяет ответ модели:
+  критерии рубрики, статусы и точные цитаты строк.
+- `benchmark` использует `tracemalloc` (память Python-объектов), это не полный
+  RSS процесса.
+
+Подробный отчёт: `reports/lab_2_report.md`; машинные артефакты — в
+`reports/lab2/`.

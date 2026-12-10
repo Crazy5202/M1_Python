@@ -19,6 +19,11 @@ def data_dir() -> Path:
 
 
 @pytest.fixture
+def lab2_dir() -> Path:
+    return DATA_DIR / "lab2"
+
+
+@pytest.fixture
 def raw_submission() -> dict[str, object]:
     line = (DATA_DIR / "submissions.jsonl").read_text(encoding="utf-8").splitlines()[0]
     return json.loads(line)

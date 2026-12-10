@@ -35,7 +35,29 @@ from .analyzers import (
 )
 from .application import DEFAULT_ANALYZERS, Application, build_application, build_registry
 from .config import AnalysisMode, Settings
+from .corpus import (
+    iter_corpus,
+    load_corpus,
+    load_pairs,
+    load_split,
+    parse_corpus_record,
+    write_pairs,
+    write_split,
+)
 from .errors import ErrorCode, SubmissionError
+from .evaluation import (
+    build_pairs,
+    choose_threshold,
+    make_split,
+    metrics,
+)
+from .features import (
+    InvalidSource,
+    features,
+    ngram_occurrences,
+    occurrences,
+    source_tokens,
+)
 from .hashing import (
     canonical_json,
     code_hash,
@@ -49,6 +71,18 @@ from .importer import (
     import_source,
     import_submissions,
     load_assignments,
+)
+from .lab2_experiments import SimilarityConfig, corpus_hash, pair_cache_key, run_benchmark
+from .lab2_feedback import InvalidFeedback, build_retrieval_context, validate_feedback
+from .lab2_models import (
+    CorpusRecord,
+    LocatedToken,
+    Occurrence,
+    PairEvidence,
+    PairLabel,
+    PairScore,
+    RankedCandidate,
+    SplitManifest,
 )
 from .manifest import (
     Manifest,
@@ -65,13 +99,16 @@ from .repository import (
     InMemorySubmissionRepository,
     SubmissionRepository,
 )
+from .retrieval import eligible, top_k
 from .service import SubmissionService
+from .similarity import compare_pair, jaccard
 from .sources import (
     InMemorySource,
     JSONLSource,
     SourceRecord,
     SubmissionSource,
 )
+from .tfidf import TinyTfidf, cosine_sparse
 
 __version__ = "0.1.0"
 
@@ -79,6 +116,7 @@ __all__ = [
     "AIDeclaration",
     "Acceptance",
     "AnalysisContext",
+    "CorpusRecord",
     "AnalysisFailure",
     "AnalysisMode",
     "AnalysisReport",
@@ -133,6 +171,7 @@ __all__ = [
     "manifest_to_dict",
     "nonempty_line_numbers",
     "parse_assignment",
+    "parse_corpus_record",
     "parse_feedback",
     "parse_submission",
     "read_manifest",
@@ -142,4 +181,39 @@ __all__ = [
     "template_ranges",
     "validate_report",
     "write_manifest",
+    "build_pairs",
+    "choose_threshold",
+    "corpus_hash",
+    "cosine_sparse",
+    "eligible",
+    "features",
+    "iter_corpus",
+    "jaccard",
+    "load_corpus",
+    "load_pairs",
+    "load_split",
+    "make_split",
+    "metrics",
+    "ngram_occurrences",
+    "occurrences",
+    "pair_cache_key",
+    "run_benchmark",
+    "source_tokens",
+    "top_k",
+    "write_pairs",
+    "write_split",
+    "InvalidFeedback",
+    "InvalidSource",
+    "LocatedToken",
+    "Occurrence",
+    "PairEvidence",
+    "PairLabel",
+    "PairScore",
+    "RankedCandidate",
+    "SimilarityConfig",
+    "SplitManifest",
+    "TinyTfidf",
+    "build_retrieval_context",
+    "compare_pair",
+    "validate_feedback",
 ]

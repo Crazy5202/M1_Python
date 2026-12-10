@@ -12,6 +12,7 @@ from .application import DEFAULT_ANALYZERS, build_application
 from .config import AnalysisMode, Settings
 from .errors import SubmissionError
 from .importer import import_submissions, load_assignments
+from .lab2_cli import register_subcommands
 from .manifest import build_manifest, write_manifest
 from .parser import decode_json, parse_submission
 from .sources import JSONLSource
@@ -167,6 +168,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Имя анализатора из реестра; можно указать несколько раз",
     )
     analyze_parser.set_defaults(handler=_analyze)
+
+    register_subcommands(subparsers)
 
     return parser
 

@@ -1,0 +1,256 @@
+{
+  "seed": 42,
+  "config": {
+    "method": "token+tfidf",
+    "n": 3,
+    "template_policy": "exact-block-line-overlap-v1",
+    "implementation_version": "lab2-v1",
+    "seed": 42,
+    "exclude_template": true
+  },
+  "config_hash": "88c2fd3d7f0038d6a99801c2137d3dae54916ce4ea53eb4c6d2da9dd9d92fd71",
+  "corpus_hash": "ce3a9857b15a56c691e069702dd90d96c5a001569b787c1d2654cd07786f6c34",
+  "pairs_hash": "0f44e5e8e4a81288dc0ee097a292c90cd4da1b6db3cad5746d2275f3b186f347",
+  "split_hash": "fff5c010f751ac4ab120ca37f105a1da3a86f8c0c1065650350e9688a5536e9a",
+  "split": {
+    "train": {
+      "families": [
+        "family-max-01",
+        "family-max-02",
+        "family-max-03",
+        "family-sq-01",
+        "family-sq-02",
+        "family-tpl-max-03"
+      ],
+      "submissions": [
+        "lab2-max-01-alternative",
+        "lab2-max-01-base",
+        "lab2-max-01-formatting",
+        "lab2-max-01-rename",
+        "lab2-max-02-alternative",
+        "lab2-max-02-base",
+        "lab2-max-02-formatting",
+        "lab2-max-02-rename",
+        "lab2-max-03-alternative",
+        "lab2-max-03-base",
+        "lab2-max-03-formatting",
+        "lab2-max-03-rename",
+        "lab2-sq-01-alternative",
+        "lab2-sq-01-base",
+        "lab2-sq-01-formatting",
+        "lab2-sq-01-rename",
+        "lab2-sq-01-repeat",
+        "lab2-sq-02-alternative",
+        "lab2-sq-02-base",
+        "lab2-sq-02-formatting",
+        "lab2-sq-02-rename",
+        "lab2-tpl-max-03"
+      ]
+    },
+    "validation": {
+      "families": [
+        "family-sq-03",
+        "family-sq-04",
+        "family-tpl-max-02",
+        "family-tpl-sq-01",
+        "family-tpl-sq-02"
+      ],
+      "submissions": [
+        "lab2-sq-03-alternative",
+        "lab2-sq-03-base",
+        "lab2-sq-03-formatting",
+        "lab2-sq-03-rename",
+        "lab2-sq-04-alternative",
+        "lab2-sq-04-base",
+        "lab2-sq-04-formatting",
+        "lab2-sq-04-rename",
+        "lab2-tpl-max-02",
+        "lab2-tpl-sq-01",
+        "lab2-tpl-sq-02"
+      ]
+    },
+    "test": {
+      "families": [
+        "family-edge-comment",
+        "family-edge-invalid",
+        "family-max-04",
+        "family-tpl-max-01",
+        "family-tpl-sq-03"
+      ],
+      "submissions": [
+        "lab2-edge-comment",
+        "lab2-edge-invalid",
+        "lab2-max-04-alternative",
+        "lab2-max-04-base",
+        "lab2-max-04-formatting",
+        "lab2-max-04-rename",
+        "lab2-tpl-max-01",
+        "lab2-tpl-sq-03"
+      ]
+    }
+  },
+  "corpus": {
+    "submissions": 41,
+    "families": 16,
+    "pairs": 169,
+    "derived_pairs": 51,
+    "template_only_pairs": 117
+  },
+  "thresholds": {
+    "token": 0.2647058823529412,
+    "tfidf": 0.5843275059944634
+  },
+  "validation": {
+    "token": {
+      "tp": 6,
+      "fp": 1,
+      "fn": 6,
+      "tn": 32,
+      "precision": 0.8571428571428571,
+      "recall_defined": 0.5,
+      "f1_defined": 0.631578947368421,
+      "abstention_rate": 0.0,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.5
+    },
+    "tfidf": {
+      "tp": 6,
+      "fp": 2,
+      "fn": 6,
+      "tn": 31,
+      "precision": 0.75,
+      "recall_defined": 0.5,
+      "f1_defined": 0.6,
+      "abstention_rate": 0.0,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.5
+    }
+  },
+  "test": {
+    "token": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 5,
+      "tn": 4,
+      "precision": 1.0,
+      "recall_defined": 0.16666666666666666,
+      "f1_defined": 0.2857142857142857,
+      "abstention_rate": 0.09090909090909091,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.16666666666666666
+    },
+    "tfidf": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 3,
+      "tn": 4,
+      "precision": 1.0,
+      "recall_defined": 0.5,
+      "f1_defined": 0.6666666666666666,
+      "abstention_rate": 0.09090909090909091,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.5
+    }
+  },
+  "errors": {
+    "token": [
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-base",
+        "left": "lab2-max-04-base",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.11764705882352941,
+        "threshold": 0.2647058823529412,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
+        "left": "lab2-max-04-formatting",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.11764705882352941,
+        "threshold": 0.2647058823529412,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
+        "left": "lab2-max-04-rename",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.02702702702702703,
+        "threshold": 0.2647058823529412,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-base::lab2-max-04-rename",
+        "left": "lab2-max-04-base",
+        "right": "lab2-max-04-rename",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.06382978723404255,
+        "threshold": 0.2647058823529412,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-formatting::lab2-max-04-rename",
+        "left": "lab2-max-04-formatting",
+        "right": "lab2-max-04-rename",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.06382978723404255,
+        "threshold": 0.2647058823529412,
+        "kind": "FN"
+      }
+    ],
+    "tfidf": [
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-base",
+        "left": "lab2-max-04-base",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.05408725211541264,
+        "threshold": 0.5843275059944634,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
+        "left": "lab2-max-04-formatting",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.05408725211541264,
+        "threshold": 0.5843275059944634,
+        "kind": "FN"
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
+        "left": "lab2-max-04-rename",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.05408725211541264,
+        "threshold": 0.5843275059944634,
+        "kind": "FN"
+      }
+    ]
+  },
+  "limitations": [
+    "Синтетический учебный корпус, не реальные студенты.",
+    "Сходство представлений не доказывает плагиат.",
+    "TF-IDF fit выполняется только на train.",
+    "LLM проверяется через локальный stub, без сетевых вызовов.",
+    "tracemalloc не равен полному RSS процесса."
+  ]
+}

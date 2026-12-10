@@ -1,0 +1,27 @@
+[
+  {
+    "assignment_id": "assignment-squares",
+    "allowed_template": "from typing import Iterable",
+    "requirements": [
+      "Функция solve принимает iterable целых чисел.",
+      "Отрицательные значения не учитываются.",
+      "Возвращается сумма квадратов неотрицательных значений."
+    ]
+  },
+  {
+    "assignment_id": "assignment-max",
+    "allowed_template": "from typing import Iterable",
+    "requirements": [
+      "Функция solve принимает iterable целых чисел.",
+      "Для пустого iterable возвращается None.",
+      "Возвращается максимальное значение."
+    ]
+  },
+  {
+    "assignment_id": "assignment-edge",
+    "allowed_template": "# edge",
+    "requirements": [
+      "Проверка обработки пустого и некорректного исходника."
+    ]
+  }
+]

@@ -1,2 +1,3 @@
 - Never run `git` commands directly or indirectly through scripts. Leave all version control operations to the user.
 - Don't install or delete any system packages or programming lanuage packages directly or indirectly through scripts. Leave managing packages to user.
+- Don't access files or directories outside of current workspace. If there is a need for it, ask user.
