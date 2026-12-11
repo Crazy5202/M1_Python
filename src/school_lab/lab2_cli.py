@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .corpus import load_corpus, load_pairs, load_split
@@ -14,11 +15,7 @@ from .evaluation import (
 )
 from .hashing import stable_hash
 from .importer import load_assignments
-from .lab2_experiments import (
-    SimilarityConfig,
-    corpus_hash,
-    run_benchmark,
-)
+from .lab2_experiments import SimilarityConfig, corpus_hash
 from .lab2_feedback import (
     build_retrieval_context,
     stub_feedback,
@@ -251,24 +248,6 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _benchmark(args: argparse.Namespace) -> int:
-    sizes = tuple(int(item) for item in args.sizes.split(",") if item.strip())
-    if not sizes or any(size < 1 for size in sizes):
-        raise ValueError("Размеры должны быть положительными целыми")
-    rows = run_benchmark(sizes=sizes, repeats=args.repeats)
-    if args.output:
-        output = Path(args.output)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(rows, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-            encoding="utf-8",
-        )
-        _print_json({"output": str(output), "rows": rows})
-    else:
-        _print_json(rows)
-    return 0
-
-
 def _feedback(args: argparse.Namespace) -> int:
     records, assignments = _load_context(args.corpus, args.assignments)
     records_by_id = {record.submission_id: record for record in records}
@@ -291,6 +270,15 @@ def _feedback(args: argparse.Namespace) -> int:
     validate_feedback(feedback, sources)
     _print_json({"context": context, "feedback": feedback})
     return 0
+
+
+def _benchmark_removed(_args: argparse.Namespace) -> int:
+    print(
+        "Замеры ЛР 2 выполняет отдельный скрипт: "
+        "uv run python scripts/measure_lab2.py --output reports/lab2/benchmark.json",
+        file=sys.stderr,
+    )
+    return 2
 
 
 def register_subcommands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -323,12 +311,9 @@ def register_subcommands(subparsers: argparse._SubParsersAction[argparse.Argumen
 
     benchmark_parser = subparsers.add_parser(
         "benchmark",
-        help="Измерить чтение, признаки и индекс",
+        help="Устарело: замеры выполняет scripts/measure_lab2.py",
     )
-    benchmark_parser.add_argument("--sizes", default="100,1000,5000")
-    benchmark_parser.add_argument("--repeats", type=int, default=3)
-    benchmark_parser.add_argument("--output", default="reports/lab2/benchmark.json")
-    benchmark_parser.set_defaults(handler=_benchmark)
+    benchmark_parser.set_defaults(handler=_benchmark_removed)
 
     feedback_parser = subparsers.add_parser(
         "feedback",

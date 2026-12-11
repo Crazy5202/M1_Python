@@ -77,8 +77,8 @@ AI/MLOps используется только локальный `LocalModelStu
   abstention и диагностика ошибок.
 - `lab2_feedback.py` — контракт ответа по рубрике с проверкой точных цитат и
   детерминированная заглушка.
-- Подкоманды CLI `compare`, `evaluate`, `benchmark`, `feedback` и артефакты в
-  `reports/lab2/`.
+- Подкоманды CLI `compare`, `evaluate`, `feedback`; отдельный скрипт замеров
+  `scripts/measure_lab2.py` и артефакты в `reports/lab2/`.
 - Тесты `tests/test_lab2_*.py`, обновление `README.md` и отчёт
   `reports/lab_2_report.md`.
 
@@ -90,4 +90,5 @@ AI/MLOps используется только локальный `LocalModelStu
 
 - Корпус синтетический; TF-IDF обучается только на train.
 - LLM-ветка проверяется локальной заглушкой, без сетевых вызовов.
-- `tracemalloc` не заменяет измерение полного RSS.
+- Замеры выполняет `scripts/measure_lab2.py`; время и память измеряются
+  отдельно, `tracemalloc` не заменяет измерение полного RSS.

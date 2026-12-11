@@ -118,10 +118,22 @@ src/school_lab/
   manifest.py         построение и чтение manifest
   cli.py              командная строка
   __main__.py         запуск через python -m school_lab
+  lab2_models.py      CorpusRecord, PairLabel, PairScore, PairEvidence
+  corpus.py           ленивый разбор корпуса ЛР 2 и разметки
+  features.py         токены, 3-граммы, исключение шаблона
+  similarity.py       Jaccard и evidence пары
+  tfidf.py            TinyTfidf на стандартной библиотеке
+  retrieval.py        eligibility, postings, top-k
+  evaluation.py       split по семействам, порог, метрики
+  lab2_feedback.py    рубрика и проверка цитат
+  lab2_experiments.py конфигурация и хеши эксперимента
 
 tests/                unit, контрактные и интеграционные тесты
-scripts/measure_lab1.py  замеры времени и сводные показатели
-reports/lab_1_report.md   отчёт по этапам A и B
+scripts/build_lab2_corpus.py  детерминированная сборка корпуса ЛР 2
+scripts/measure_lab1.py       замеры времени ЛР 1
+scripts/measure_lab2.py       замеры времени и памяти ЛР 2
+reports/lab_1_report.md       отчёт по этапам A и B
+reports/lab_2_report.md       отчёт по ЛР 2
 ```
 
 ## Контракт анализатора
@@ -229,10 +241,13 @@ uv run school-lab compare --top-k 5
 uv run school-lab evaluate --output reports/lab2/experiment.json
 ```
 
-Измерить построение индекса (дополнительно `reports/lab2/benchmark.json`):
+Измерить этапы и расход памяти отдельным скриптом
+(артефакт `reports/lab2/benchmark.json`):
 
 ```bash
-uv run school-lab benchmark --sizes 100,1000,5000 --repeats 3
+uv run python scripts/measure_lab2.py \
+  --sizes 100,1000,5000 --repeats 3 \
+  --output reports/lab2/benchmark.json
 ```
 
 Retrieval-кандидаты и проверенный ответ по рубрике:
@@ -255,8 +270,11 @@ uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
   `recall_all_positives`.
 - `feedback` сначала измеримо отбирает кандидатов, затем проверяет ответ модели:
   критерии рубрики, статусы и точные цитаты строк.
-- `benchmark` использует `tracemalloc` (память Python-объектов), это не полный
-  RSS процесса.
+- `scripts/measure_lab2.py` измеряет этапы корпуса и масштабирование индекса
+  отдельными прогонами времени и памяти; `tracemalloc` показывает память
+  Python-объектов и не равен полному RSS процесса.
+- Потоковое чтение не делает полный индекс константным по памяти: индекс
+  `submission_id → признаки` растёт с числом документов и признаков.
 
 Подробный отчёт: `reports/lab_2_report.md`; машинные артефакты — в
 `reports/lab2/`.

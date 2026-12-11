@@ -72,7 +72,7 @@ from .importer import (
     import_submissions,
     load_assignments,
 )
-from .lab2_experiments import SimilarityConfig, corpus_hash, pair_cache_key, run_benchmark
+from .lab2_experiments import SimilarityConfig, corpus_hash, pair_cache_key
 from .lab2_feedback import InvalidFeedback, build_retrieval_context, validate_feedback
 from .lab2_models import (
     CorpusRecord,
@@ -197,7 +197,6 @@ __all__ = [
     "ngram_occurrences",
     "occurrences",
     "pair_cache_key",
-    "run_benchmark",
     "source_tokens",
     "top_k",
     "write_pairs",
