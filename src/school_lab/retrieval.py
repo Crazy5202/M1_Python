@@ -4,10 +4,10 @@ import itertools
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 
-from .features import InvalidSource, features
-from .lab2_models import CorpusRecord, Feature, RankedCandidate
+from .features import InvalidSource, features, occurrences
+from .lab2_models import CorpusRecord, Feature, Occurrence, PairEvidence, RankedCandidate
 from .models import Assignment
-from .similarity import evidence_for, jaccard
+from .similarity import evidence_for_indices, jaccard, occurrence_index
 
 
 def eligible(left: CorpusRecord, right: CorpusRecord) -> bool:
@@ -88,19 +88,31 @@ def top_k(
         if score is not None:
             ranked.append((score, candidate))
     ranked.sort(key=lambda item: (-item[0], item[1].submission_id))
+    try:
+        query_occurrences: list[Occurrence] = occurrences(
+            query.source,
+            assignment.allowed_template,
+            n,
+        )
+    except InvalidSource:
+        query_occurrences = []
+    query_index = occurrence_index(query_occurrences)
     result: list[RankedCandidate] = []
     for score, candidate in ranked[:k]:
         try:
-            evidence = evidence_for(
-                query,
-                candidate,
-                assignment.allowed_template,
+            candidate_occurrences = occurrences(
+                candidate.source,
                 assignment.allowed_template,
                 n,
-                evidence_limit,
             )
         except InvalidSource:
-            evidence = ()
+            evidence: tuple[PairEvidence, ...] = ()
+        else:
+            evidence = evidence_for_indices(
+                query_index,
+                occurrence_index(candidate_occurrences),
+                evidence_limit,
+            )
         result.append(
             RankedCandidate(
                 submission_id=candidate.submission_id,
@@ -109,11 +121,6 @@ def top_k(
             )
         )
     return result
-
-
-def pair_key(left: CorpusRecord, right: CorpusRecord) -> tuple[str, str]:
-    first, second = sorted((left.submission_id, right.submission_id))
-    return first, second
 
 
 def candidate_recall(

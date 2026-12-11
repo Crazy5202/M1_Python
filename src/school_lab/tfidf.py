@@ -5,9 +5,9 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 
 from .features import InvalidSource, occurrences
-from .lab2_models import CorpusRecord, Feature, PairScore
+from .lab2_models import CorpusRecord, Feature, Occurrence, PairScore
 from .models import Assignment
-from .similarity import evidence_for
+from .similarity import evidence_for_indices, invalid_reason, occurrence_index
 
 
 class TinyTfidf:
@@ -129,23 +129,27 @@ def compare_tfidf(
     assignment = assignments.get(left.assignment_id)
     if assignment is None:
         raise ValueError(f"Задание не найдено: {left.assignment_id}")
+    left_occurrences: list[Occurrence] = []
+    right_occurrences: list[Occurrence] = []
+    reasons: list[str] = []
     try:
-        evidence = evidence_for(
-            left,
-            right,
-            assignment.allowed_template,
-            assignment.allowed_template,
-            n,
-            evidence_limit,
-        )
+        left_occurrences = occurrences(left.source, assignment.allowed_template, n)
     except InvalidSource as exc:
+        left_occurrences = []
+        reasons.append(invalid_reason(left, exc))
+    try:
+        right_occurrences = occurrences(right.source, assignment.allowed_template, n)
+    except InvalidSource as exc:
+        right_occurrences = []
+        reasons.append(invalid_reason(right, exc))
+    if reasons:
         return PairScore(
             left_id=left.submission_id,
             right_id=right.submission_id,
             method="tfidf",
             score=None,
             status="invalid_source",
-            reason=str(exc),
+            reason="; ".join(reasons),
         )
     score = cosine_sparse(vectors.get(left.submission_id, {}), vectors.get(right.submission_id, {}))
     if score is None:
@@ -157,6 +161,11 @@ def compare_tfidf(
             status="insufficient_data",
             reason="Нулевой TF-IDF вектор",
         )
+    evidence = evidence_for_indices(
+        occurrence_index(left_occurrences),
+        occurrence_index(right_occurrences),
+        evidence_limit,
+    )
     return PairScore(
         left_id=left.submission_id,
         right_id=right.submission_id,

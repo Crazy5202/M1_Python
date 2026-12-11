@@ -65,7 +65,7 @@ def evidence_for(
     return evidence_for_indices(left_index, right_index, limit)
 
 
-def _invalid_reason(record: CorpusRecord, exc: InvalidSource) -> str:
+def invalid_reason(record: CorpusRecord, exc: InvalidSource) -> str:
     return f"{record.submission_id}: {exc}"
 
 
@@ -89,11 +89,11 @@ def compare_pair(
     try:
         left_occurrences = occurrences(left.source, assignment.allowed_template, n)
     except InvalidSource as exc:
-        reasons.append(_invalid_reason(left, exc))
+        reasons.append(invalid_reason(left, exc))
     try:
         right_occurrences = occurrences(right.source, assignment.allowed_template, n)
     except InvalidSource as exc:
-        reasons.append(_invalid_reason(right, exc))
+        reasons.append(invalid_reason(right, exc))
 
     left_ranges = _template_ranges(left, assignment.allowed_template)
     right_ranges = _template_ranges(right, assignment.allowed_template)

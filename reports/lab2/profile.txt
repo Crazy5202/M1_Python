@@ -1,18 +1,19 @@
-         384825 function calls in 0.165 seconds
+         405801 function calls in 0.178 seconds
 
    Ordered by: cumulative time
    List reduced from 45 to 20 due to restriction <20>
 
    ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-      361    0.006    0.000    0.180    0.000 similarity.py:72(compare_pair)
+      361    0.006    0.000    0.181    0.001 similarity.py:72(compare_pair)
       763    0.006    0.000    0.166    0.000 features.py:74(occurrences)
-      763    0.024    0.000    0.096    0.000 features.py:25(source_tokens)
-      761    0.021    0.000    0.040    0.000 features.py:61(ngram_occurrences)
+      763    0.023    0.000    0.095    0.000 features.py:25(source_tokens)
+      761    0.022    0.000    0.040    0.000 features.py:61(ngram_occurrences)
     31997    0.019    0.000    0.036    0.000 tokenize.py:575(_generate_tokens_from_c_tokenizer)
     20244    0.009    0.000    0.020    0.000 features.py:57(overlaps)
-      763    0.000    0.000    0.019    0.000 ast.py:30(parse)
+      763    0.000    0.000    0.020    0.000 ast.py:30(parse)
       763    0.019    0.000    0.019    0.000 {built-in method builtins.compile}
     31236    0.010    0.000    0.017    0.000 __init__.py:450(_make)
+    21762    0.013    0.000    0.013    0.000 <string>:2(__init__)
     20244    0.007    0.000    0.010    0.000 {built-in method builtins.any}
         1    0.000    0.000    0.009    0.009 retrieval.py:21(build_feature_index)
        41    0.000    0.000    0.009    0.000 features.py:89(features)
@@ -21,8 +22,7 @@
      1485    0.003    0.000    0.006    0.000 analyzers.py:20(template_ranges)
     38873    0.005    0.000    0.005    0.000 {method 'append' of 'list' objects}
     31236    0.005    0.000    0.005    0.000 {built-in method __new__ of type object at 0x136d320}
-      763    0.001    0.000    0.004    0.000 features.py:49(template_line_set)
+      763    0.001    0.000    0.005    0.000 features.py:49(template_line_set)
     46086    0.004    0.000    0.004    0.000 features.py:58(<genexpr>)
-      360    0.002    0.000    0.003    0.000 similarity.py:32(evidence_for_indices)
 
 

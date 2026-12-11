@@ -26,7 +26,7 @@ import sys
 import tempfile
 import time
 import tracemalloc
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
 
 from school_lab.corpus import iter_corpus, load_corpus, load_pairs, load_split
@@ -74,26 +74,6 @@ def measure(operation: Callable[[], object], repeat: int) -> dict[str, float | i
     }
 
 
-def build_index(
-    records: Iterable[CorpusRecord],
-    assignments: dict[str, Assignment],
-    *,
-    n: int = 3,
-) -> dict[str, frozenset[tuple[tuple[str, str], ...]]]:
-    result: dict[str, frozenset[tuple[tuple[str, str], ...]]] = {}
-    for record in records:
-        assignment = assignments[record.assignment_id]
-        try:
-            result[record.submission_id] = features(
-                record.source,
-                assignment.allowed_template,
-                n,
-            )
-        except ValueError:
-            result[record.submission_id] = frozenset()
-    return result
-
-
 def index_peak_bytes(
     records: list[CorpusRecord],
     assignments: dict[str, Assignment],
@@ -102,7 +82,7 @@ def index_peak_bytes(
 ) -> tuple[int, dict[str, frozenset[tuple[tuple[str, str], ...]]]]:
     tracemalloc.start()
     try:
-        index = build_index(records, assignments, n=n)
+        index = build_feature_index(records, assignments, n=n)
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -227,7 +207,7 @@ def measure_scaling(
                     raise AssertionError("Прочитаны не все записи")
 
                 started = time.perf_counter()
-                index = build_index(materialized, assignments)
+                index = build_feature_index(materialized, assignments)
                 index_seconds.append((time.perf_counter() - started) * 1000)
                 if len(index) != size:
                     raise AssertionError("Индекс построен не для всех записей")

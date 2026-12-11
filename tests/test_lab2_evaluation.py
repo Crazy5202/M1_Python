@@ -45,8 +45,8 @@ def test_threshold_uses_f1_and_tie_break() -> None:
 
 def test_error_examples_exclude_abstentions() -> None:
     pair = PairLabel("p", "a", "b", True, False, "derived", "test")
-    rows = [(True, 0.1), (True, None)]
-    errors = error_examples([pair], rows, 0.5)
+    assert error_examples([pair], [(True, None)], 0.5) == []
+    errors = error_examples([pair], [(True, 0.1)], 0.5)
     assert len(errors) == 1
     assert errors[0]["kind"] == "FN"
 

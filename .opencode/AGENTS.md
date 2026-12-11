@@ -1,3 +1,4 @@
-- Never run `git` commands directly or indirectly through scripts. Leave all version control operations to the user.
 - Access files and directories only inside the project's workspace.
 - Manage packages only within the project's virtual environment.
+- Out of `git` commands only allowed to run `git status` and `git diff` to check the current status of the repository.
+Never run other `git` commands directly or indirectly through scripts.

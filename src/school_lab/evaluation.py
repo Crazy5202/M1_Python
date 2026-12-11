@@ -227,7 +227,7 @@ def error_examples(
     exclude_template: bool = True,
 ) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
-    for pair, (label, score) in zip(pairs, rows, strict=False):
+    for pair, (label, score) in zip(pairs, rows, strict=True):
         if score is None:
             continue
         predicted = score >= threshold

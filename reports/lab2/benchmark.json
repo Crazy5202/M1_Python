@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T21:23:28+0300",
+  "generated_at": "2026-12-11T21:55:06+0300",
   "python": "3.13.18 (main, Dec  1 2026, 15:54:21) [Clang 23.1.3 ]",
   "platform": "Linux-6.2.15-100.fc36.x86_64-x86_64-with-glibc2.35",
   "seed": 42,
@@ -50,7 +50,7 @@
       "distinct_features": 420,
       "features_total": 868,
       "features_per_document_mean": 21.171,
-      "python_peak_bytes": 271373
+      "python_peak_bytes": 271877
     },
     "hashes": {
       "config": "d021a0023170099bd5b1db745d3a7d8e2a31a1f67e8e28ff755179bcd87bba44",
@@ -70,83 +70,83 @@
     {
       "name": "iter_corpus: разбор 41 сдачи",
       "repeat": 300,
-      "min_ms": 0.8516,
-      "median_ms": 0.8742,
-      "mean_ms": 0.891,
-      "p95_ms": 0.9767,
-      "max_ms": 1.2074
+      "min_ms": 0.8344,
+      "median_ms": 0.8641,
+      "mean_ms": 0.8806,
+      "p95_ms": 1.0005,
+      "max_ms": 1.2148
     },
     {
       "name": "features: одна сдача, 3-граммы",
       "repeat": 500,
-      "min_ms": 0.1022,
-      "median_ms": 0.1035,
-      "mean_ms": 0.106,
-      "p95_ms": 0.1113,
-      "max_ms": 0.3232
+      "min_ms": 0.1009,
+      "median_ms": 0.1028,
+      "mean_ms": 0.1058,
+      "p95_ms": 0.1178,
+      "max_ms": 0.3259
     },
     {
       "name": "build_feature_index: 41 сдача",
       "repeat": 100,
-      "min_ms": 3.9597,
-      "median_ms": 4.0209,
-      "mean_ms": 4.0565,
-      "p95_ms": 4.3037,
-      "max_ms": 4.7869
+      "min_ms": 3.9503,
+      "median_ms": 4.0621,
+      "mean_ms": 4.1443,
+      "p95_ms": 4.5959,
+      "max_ms": 5.2141
     },
     {
       "name": "jaccard: одна пара признаков",
       "repeat": 2000,
-      "min_ms": 0.0033,
+      "min_ms": 0.0032,
       "median_ms": 0.0033,
-      "mean_ms": 0.0034,
-      "p95_ms": 0.0034,
-      "max_ms": 0.0094
+      "mean_ms": 0.0041,
+      "p95_ms": 0.0055,
+      "max_ms": 0.0143
     },
     {
       "name": "compare_pair: одна пара + evidence",
       "repeat": 500,
-      "min_ms": 0.2408,
-      "median_ms": 0.2451,
-      "mean_ms": 0.2509,
-      "p95_ms": 0.2606,
-      "max_ms": 0.4481
+      "min_ms": 0.2418,
+      "median_ms": 0.2486,
+      "mean_ms": 0.2602,
+      "p95_ms": 0.3273,
+      "max_ms": 0.4182
     },
     {
       "name": "compare_pair: все допустимые пары",
       "repeat": 10,
-      "min_ms": 82.4149,
-      "median_ms": 83.0063,
-      "mean_ms": 83.2493,
-      "p95_ms": 85.1179,
-      "max_ms": 85.1179
+      "min_ms": 83.5834,
+      "median_ms": 84.0176,
+      "mean_ms": 83.966,
+      "p95_ms": 84.4096,
+      "max_ms": 84.4096
     },
     {
       "name": "top_k: одна сдача, k=5",
       "repeat": 200,
-      "min_ms": 1.1403,
-      "median_ms": 1.1509,
-      "mean_ms": 1.1582,
-      "p95_ms": 1.2051,
-      "max_ms": 1.3665
+      "min_ms": 0.7085,
+      "median_ms": 0.7212,
+      "mean_ms": 0.7288,
+      "p95_ms": 0.7671,
+      "max_ms": 0.9153
     },
     {
       "name": "TinyTfidf.fit: только train",
       "repeat": 100,
-      "min_ms": 2.4077,
-      "median_ms": 2.4531,
-      "mean_ms": 2.4958,
-      "p95_ms": 2.6569,
-      "max_ms": 4.5383
+      "min_ms": 2.3811,
+      "median_ms": 2.4194,
+      "mean_ms": 2.482,
+      "p95_ms": 2.6235,
+      "max_ms": 4.5894
     },
     {
       "name": "build_vectors: все сдачи",
       "repeat": 100,
-      "min_ms": 4.5044,
-      "median_ms": 4.5547,
-      "mean_ms": 4.5656,
-      "p95_ms": 4.6159,
-      "max_ms": 5.0294
+      "min_ms": 4.5133,
+      "median_ms": 4.6613,
+      "mean_ms": 4.7828,
+      "p95_ms": 5.681,
+      "max_ms": 6.0528
     }
   ],
   "scaling": [
@@ -154,20 +154,20 @@
       "records": 100,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 1.9377,
-        "median_ms": 1.9425,
-        "max_ms": 1.9916
+        "min_ms": 1.9728,
+        "median_ms": 1.9912,
+        "max_ms": 1.996
       },
       "index_build_ms": {
-        "min_ms": 3.4229,
-        "median_ms": 3.4602,
-        "max_ms": 3.4756
+        "min_ms": 3.5005,
+        "median_ms": 3.6742,
+        "max_ms": 3.6786
       },
-      "read_peak_bytes_median": 109271,
+      "read_peak_bytes_median": 109165,
       "read_peak_bytes_runs": [
-        110337,
-        107426,
-        109271
+        109165,
+        108517,
+        109223
       ],
       "index_peak_bytes_median": 167900,
       "index_peak_bytes_runs": [
@@ -182,20 +182,20 @@
       "records": 1000,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 18.7767,
-        "median_ms": 18.9741,
-        "max_ms": 19.0746
+        "min_ms": 19.0821,
+        "median_ms": 19.404,
+        "max_ms": 19.6778
       },
       "index_build_ms": {
-        "min_ms": 34.9591,
-        "median_ms": 35.4277,
-        "max_ms": 36.6357
+        "min_ms": 36.5551,
+        "median_ms": 37.9369,
+        "max_ms": 38.8022
       },
-      "read_peak_bytes_median": 793547,
+      "read_peak_bytes_median": 784619,
       "read_peak_bytes_runs": [
-        793547,
-        800207,
-        790622
+        784619,
+        784494,
+        803669
       ],
       "index_peak_bytes_median": 1894094,
       "index_peak_bytes_runs": [
@@ -210,20 +210,20 @@
       "records": 5000,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 92.6008,
-        "median_ms": 92.906,
-        "max_ms": 94.2651
+        "min_ms": 93.0071,
+        "median_ms": 94.2486,
+        "max_ms": 95.2911
       },
       "index_build_ms": {
-        "min_ms": 181.763,
-        "median_ms": 183.7601,
-        "max_ms": 196.8361
+        "min_ms": 187.1843,
+        "median_ms": 193.0805,
+        "max_ms": 197.898
       },
-      "read_peak_bytes_median": 3707238,
+      "read_peak_bytes_median": 3716701,
       "read_peak_bytes_runs": [
-        3707040,
-        3707238,
-        3709140
+        3713153,
+        3724460,
+        3716701
       ],
       "index_peak_bytes_median": 9792465,
       "index_peak_bytes_runs": [
