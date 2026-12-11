@@ -1,14 +1,14 @@
 {
   "seed": 42,
   "config": {
-    "method": "token+tfidf",
+    "method": "token+tfidf+ml",
     "n": 3,
     "template_policy": "exact-block-line-overlap-v1",
     "implementation_version": "lab2-v1",
     "seed": 42,
     "exclude_template": true
   },
-  "config_hash": "88c2fd3d7f0038d6a99801c2137d3dae54916ce4ea53eb4c6d2da9dd9d92fd71",
+  "config_hash": "09c7425835ac2029e882cd48f27e66288e841f1fd8e3d21d846cc328c8abb725",
   "corpus_hash": "ce3a9857b15a56c691e069702dd90d96c5a001569b787c1d2654cd07786f6c34",
   "pairs_hash": "0f44e5e8e4a81288dc0ee097a292c90cd4da1b6db3cad5746d2275f3b186f347",
   "split_hash": "fff5c010f751ac4ab120ca37f105a1da3a86f8c0c1065650350e9688a5536e9a",
@@ -94,11 +94,15 @@
     "families": 16,
     "pairs": 169,
     "derived_pairs": 51,
-    "template_only_pairs": 117
+    "template_only_pairs": 117,
+    "train_pairs": 113,
+    "validation_pairs": 45,
+    "test_pairs": 11
   },
   "thresholds": {
     "token": 0.2647058823529412,
-    "tfidf": 0.5843275059944634
+    "tfidf": 0.5843275059944634,
+    "ml": 0.7834478202216073
   },
   "validation": {
     "token": {
@@ -121,6 +125,18 @@
       "precision": 0.75,
       "recall_defined": 0.5,
       "f1_defined": 0.6,
+      "abstention_rate": 0.0,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.5
+    },
+    "ml": {
+      "tp": 6,
+      "fp": 1,
+      "fn": 6,
+      "tn": 32,
+      "precision": 0.8571428571428571,
+      "recall_defined": 0.5,
+      "f1_defined": 0.631578947368421,
       "abstention_rate": 0.0,
       "positive_abstentions": 0,
       "recall_all_positives": 0.5
@@ -150,6 +166,18 @@
       "abstention_rate": 0.09090909090909091,
       "positive_abstentions": 0,
       "recall_all_positives": 0.5
+    },
+    "ml": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 5,
+      "tn": 5,
+      "precision": 1.0,
+      "recall_defined": 0.16666666666666666,
+      "f1_defined": 0.2857142857142857,
+      "abstention_rate": 0.0,
+      "positive_abstentions": 0,
+      "recall_all_positives": 0.16666666666666666
     }
   },
   "errors": {
@@ -163,7 +191,94 @@
         "label": true,
         "score": 0.11764705882352941,
         "threshold": 0.2647058823529412,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
       },
       {
         "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
@@ -174,7 +289,94 @@
         "label": true,
         "score": 0.11764705882352941,
         "threshold": 0.2647058823529412,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
       },
       {
         "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
@@ -185,7 +387,46 @@
         "label": true,
         "score": 0.02702702702702703,
         "threshold": 0.2647058823529412,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
       },
       {
         "pair_id": "lab2-max-04-base::lab2-max-04-rename",
@@ -196,7 +437,94 @@
         "label": true,
         "score": 0.06382978723404255,
         "threshold": 0.2647058823529412,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "is"
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "or"
+              ]
+            ],
+            "left_lines": [
+              6,
+              6
+            ],
+            "right_lines": [
+              6,
+              6
+            ]
+          },
+          {
+            "feature": [
+              [
+                "OP",
+                "="
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "for"
+              ]
+            ],
+            "left_lines": [
+              4,
+              5
+            ],
+            "right_lines": [
+              4,
+              5
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 50
       },
       {
         "pair_id": "lab2-max-04-formatting::lab2-max-04-rename",
@@ -207,7 +535,94 @@
         "label": true,
         "score": 0.06382978723404255,
         "threshold": 0.2647058823529412,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "is"
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "or"
+              ]
+            ],
+            "left_lines": [
+              6,
+              6
+            ],
+            "right_lines": [
+              6,
+              6
+            ]
+          },
+          {
+            "feature": [
+              [
+                "OP",
+                "="
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "for"
+              ]
+            ],
+            "left_lines": [
+              4,
+              5
+            ],
+            "right_lines": [
+              4,
+              5
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 50
       }
     ],
     "tfidf": [
@@ -220,7 +635,94 @@
         "label": true,
         "score": 0.05408725211541264,
         "threshold": 0.5843275059944634,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
       },
       {
         "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
@@ -231,7 +733,94 @@
         "label": true,
         "score": 0.05408725211541264,
         "threshold": 0.5843275059944634,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
       },
       {
         "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
@@ -242,15 +831,1128 @@
         "label": true,
         "score": 0.05408725211541264,
         "threshold": 0.5843275059944634,
-        "kind": "FN"
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
+      }
+    ],
+    "ml": [
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-base",
+        "left": "lab2-max-04-base",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.7726056313388312,
+        "threshold": 0.7834478202216073,
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
+        "left": "lab2-max-04-formatting",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.7825132095115863,
+        "threshold": 0.7834478202216073,
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ],
+              [
+                "NAME",
+                "values_4"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "values_4"
+              ],
+              [
+                "OP",
+                ")"
+              ],
+              [
+                "OP",
+                ":"
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
+      },
+      {
+        "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
+        "left": "lab2-max-04-rename",
+        "right": "lab2-max-04-alternative",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.37520861542761474,
+        "threshold": 0.7834478202216073,
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 38
+      },
+      {
+        "pair_id": "lab2-max-04-base::lab2-max-04-rename",
+        "left": "lab2-max-04-base",
+        "right": "lab2-max-04-rename",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.07548308389119768,
+        "threshold": 0.7834478202216073,
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "is"
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "or"
+              ]
+            ],
+            "left_lines": [
+              6,
+              6
+            ],
+            "right_lines": [
+              6,
+              6
+            ]
+          },
+          {
+            "feature": [
+              [
+                "OP",
+                "="
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "for"
+              ]
+            ],
+            "left_lines": [
+              4,
+              5
+            ],
+            "right_lines": [
+              4,
+              5
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 50
+      },
+      {
+        "pair_id": "lab2-max-04-formatting::lab2-max-04-rename",
+        "left": "lab2-max-04-formatting",
+        "right": "lab2-max-04-rename",
+        "relation": "derived",
+        "template_only": false,
+        "label": true,
+        "score": 0.08099521055620118,
+        "threshold": 0.7834478202216073,
+        "kind": "FN",
+        "evidence": [
+          {
+            "feature": [
+              [
+                "NAME",
+                "def"
+              ],
+              [
+                "NAME",
+                "solve"
+              ],
+              [
+                "OP",
+                "("
+              ]
+            ],
+            "left_lines": [
+              3,
+              3
+            ],
+            "right_lines": [
+              3,
+              3
+            ]
+          },
+          {
+            "feature": [
+              [
+                "NAME",
+                "is"
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "or"
+              ]
+            ],
+            "left_lines": [
+              6,
+              6
+            ],
+            "right_lines": [
+              6,
+              6
+            ]
+          },
+          {
+            "feature": [
+              [
+                "OP",
+                "="
+              ],
+              [
+                "NAME",
+                "None"
+              ],
+              [
+                "NAME",
+                "for"
+              ]
+            ],
+            "left_lines": [
+              4,
+              5
+            ],
+            "right_lines": [
+              4,
+              5
+            ]
+          }
+        ],
+        "left_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "right_template_ranges": [
+          [
+            1,
+            1
+          ]
+        ],
+        "token_features": 50
       }
     ]
+  },
+  "by_family": {
+    "token": {
+      "family-edge-comment": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "precision": null,
+        "recall_defined": null,
+        "f1_defined": null,
+        "abstention_rate": 1.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": null
+      },
+      "family-max-04": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 5,
+        "tn": 4,
+        "precision": 1.0,
+        "recall_defined": 0.16666666666666666,
+        "f1_defined": 0.2857142857142857,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": 0.16666666666666666
+      }
+    },
+    "tfidf": {
+      "family-edge-comment": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "precision": null,
+        "recall_defined": null,
+        "f1_defined": null,
+        "abstention_rate": 1.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": null
+      },
+      "family-max-04": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 3,
+        "tn": 4,
+        "precision": 1.0,
+        "recall_defined": 0.5,
+        "f1_defined": 0.6666666666666666,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": 0.5
+      }
+    },
+    "ml": {
+      "family-edge-comment": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 1,
+        "precision": null,
+        "recall_defined": null,
+        "f1_defined": null,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": null
+      },
+      "family-max-04": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 5,
+        "tn": 4,
+        "precision": 1.0,
+        "recall_defined": 0.16666666666666666,
+        "f1_defined": 0.2857142857142857,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": 0.16666666666666666
+      }
+    }
+  },
+  "model": {
+    "type": "LogisticRegression",
+    "feature_names": [
+      "token_jaccard",
+      "tfidf_cosine",
+      "length_ratio",
+      "token_overlap",
+      "left_has_template",
+      "right_has_template",
+      "token_missing",
+      "tfidf_missing"
+    ],
+    "seed": 42,
+    "train_pairs": 113,
+    "hyperparameters": {
+      "max_iter": 1000,
+      "class_weight": "balanced",
+      "standard_scaler": true
+    }
+  },
+  "ablations": {
+    "include_template": {
+      "token": {
+        "threshold": 0.34210526315789475,
+        "validation": {
+          "tp": 6,
+          "fp": 1,
+          "fn": 6,
+          "tn": 32,
+          "precision": 0.8571428571428571,
+          "recall_defined": 0.5,
+          "f1_defined": 0.631578947368421,
+          "abstention_rate": 0.0,
+          "positive_abstentions": 0,
+          "recall_all_positives": 0.5
+        },
+        "test": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 5,
+          "tn": 4,
+          "precision": 1.0,
+          "recall_defined": 0.16666666666666666,
+          "f1_defined": 0.2857142857142857,
+          "abstention_rate": 0.09090909090909091,
+          "positive_abstentions": 0,
+          "recall_all_positives": 0.16666666666666666
+        },
+        "errors": [
+          {
+            "pair_id": "lab2-max-04-alternative::lab2-max-04-base",
+            "left": "lab2-max-04-base",
+            "right": "lab2-max-04-alternative",
+            "relation": "derived",
+            "template_only": false,
+            "label": true,
+            "score": 0.21052631578947367,
+            "threshold": 0.34210526315789475,
+            "kind": "FN",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  3
+                ],
+                "right_lines": [
+                  1,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left_lines": [
+                  3,
+                  3
+                ],
+                "right_lines": [
+                  3,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "from"
+                  ],
+                  [
+                    "NAME",
+                    "typing"
+                  ],
+                  [
+                    "NAME",
+                    "import"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  1
+                ],
+                "right_lines": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "left_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "right_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "token_features": 46
+          },
+          {
+            "pair_id": "lab2-max-04-alternative::lab2-max-04-formatting",
+            "left": "lab2-max-04-formatting",
+            "right": "lab2-max-04-alternative",
+            "relation": "derived",
+            "template_only": false,
+            "label": true,
+            "score": 0.21052631578947367,
+            "threshold": 0.34210526315789475,
+            "kind": "FN",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  3
+                ],
+                "right_lines": [
+                  1,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left_lines": [
+                  3,
+                  3
+                ],
+                "right_lines": [
+                  3,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "from"
+                  ],
+                  [
+                    "NAME",
+                    "typing"
+                  ],
+                  [
+                    "NAME",
+                    "import"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  1
+                ],
+                "right_lines": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "left_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "right_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "token_features": 46
+          },
+          {
+            "pair_id": "lab2-max-04-alternative::lab2-max-04-rename",
+            "left": "lab2-max-04-rename",
+            "right": "lab2-max-04-alternative",
+            "relation": "derived",
+            "template_only": false,
+            "label": true,
+            "score": 0.12195121951219512,
+            "threshold": 0.34210526315789475,
+            "kind": "FN",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  3
+                ],
+                "right_lines": [
+                  1,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left_lines": [
+                  3,
+                  3
+                ],
+                "right_lines": [
+                  3,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "from"
+                  ],
+                  [
+                    "NAME",
+                    "typing"
+                  ],
+                  [
+                    "NAME",
+                    "import"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  1
+                ],
+                "right_lines": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "left_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "right_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "token_features": 46
+          },
+          {
+            "pair_id": "lab2-max-04-base::lab2-max-04-rename",
+            "left": "lab2-max-04-base",
+            "right": "lab2-max-04-rename",
+            "relation": "derived",
+            "template_only": false,
+            "label": true,
+            "score": 0.13725490196078433,
+            "threshold": 0.34210526315789475,
+            "kind": "FN",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  3
+                ],
+                "right_lines": [
+                  1,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left_lines": [
+                  3,
+                  3
+                ],
+                "right_lines": [
+                  3,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "from"
+                  ],
+                  [
+                    "NAME",
+                    "typing"
+                  ],
+                  [
+                    "NAME",
+                    "import"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  1
+                ],
+                "right_lines": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "left_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "right_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "token_features": 58
+          },
+          {
+            "pair_id": "lab2-max-04-formatting::lab2-max-04-rename",
+            "left": "lab2-max-04-formatting",
+            "right": "lab2-max-04-rename",
+            "relation": "derived",
+            "template_only": false,
+            "label": true,
+            "score": 0.13725490196078433,
+            "threshold": 0.34210526315789475,
+            "kind": "FN",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  3
+                ],
+                "right_lines": [
+                  1,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left_lines": [
+                  3,
+                  3
+                ],
+                "right_lines": [
+                  3,
+                  3
+                ]
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "from"
+                  ],
+                  [
+                    "NAME",
+                    "typing"
+                  ],
+                  [
+                    "NAME",
+                    "import"
+                  ]
+                ],
+                "left_lines": [
+                  1,
+                  1
+                ],
+                "right_lines": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "left_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "right_template_ranges": [
+              [
+                1,
+                1
+              ]
+            ],
+            "token_features": 58
+          }
+        ]
+      }
+    }
   },
   "limitations": [
     "Синтетический учебный корпус, не реальные студенты.",
     "Сходство представлений не доказывает плагиат.",
-    "TF-IDF fit выполняется только на train.",
+    "TF-IDF и ML fit выполняются только на train.",
+    "Порог выбирается на validation; test не участвует в настройке.",
+    "Малый test-набор не позволяет делать вывод о готовности к реальным решениям.",
     "LLM проверяется через локальный stub, без сетевых вызовов.",
     "tracemalloc не равен полному RSS процесса."
-  ]
+  ],
+  "mlflow": {
+    "run_id": "00326a9d16464f1b943ea1104a9df755",
+    "tracking_uri": "reports/lab2/mlruns",
+    "experiment": "lab2-similarity"
+  }
 }

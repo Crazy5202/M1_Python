@@ -1,0 +1,77 @@
+{
+  "seed": 42,
+  "template": "from typing import Iterable",
+  "cases": {
+    "exact": {
+      "left": "diag-base",
+      "right": "diag-base",
+      "score": 1.0,
+      "note": "Точная копия даёт максимальный непустой Jaccard."
+    },
+    "formatting": {
+      "left": "diag-base",
+      "right": "diag-formatted",
+      "score": 1.0,
+      "note": "Комментарии и пробелы не меняют token-признаки."
+    },
+    "rename": {
+      "left": "diag-base",
+      "right": "diag-renamed",
+      "score": 0.06666666666666667,
+      "note": "Переименование меняет token-score и может дать FN."
+    },
+    "independent": {
+      "left": "diag-base",
+      "right": "diag-independent",
+      "score": 0.023809523809523808,
+      "note": "Независимое решение не обязано иметь высокий score."
+    },
+    "template": {
+      "left": "diag-template-a",
+      "right": "diag-template-b",
+      "score_without_template": 0.0,
+      "score_with_template": 0.25,
+      "note": "Общий разрешённый шаблон повышает score; окна шаблона исключаются целиком."
+    },
+    "standard_solution": {
+      "left": "diag-standard-a",
+      "right": "diag-standard-b",
+      "score": 1.0,
+      "note": "Одинаковое короткое решение не доказывает происхождение."
+    },
+    "operator_change": {
+      "left": "diag-base",
+      "right": "diag-operator",
+      "score": 0.7777777777777778,
+      "note": "Высокий score не проверяет корректность алгоритма."
+    },
+    "empty": {
+      "left": "diag-empty",
+      "right": "diag-empty",
+      "status": "insufficient_data",
+      "score": null,
+      "note": "Пустое объединение признаков даёт score=None."
+    },
+    "invalid_source": {
+      "left": "diag-base",
+      "right": "diag-invalid",
+      "status": "invalid_source",
+      "score": null,
+      "note": "SyntaxError не исполняется и помечается invalid_source."
+    },
+    "self_match": {
+      "eligible": false,
+      "note": "Самосопоставление исключено."
+    },
+    "repeat_version": {
+      "eligible": false,
+      "version_pairs": [
+        [
+          "diag-base",
+          "diag-repeat"
+        ]
+      ],
+      "note": "Повторная версия студента учитывается отдельно."
+    }
+  }
+}

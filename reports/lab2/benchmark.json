@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-11T17:30:26+0300",
-  "python": "3.15.2 (main, Dec  1 2026, 15:54:49) [Clang 23.1.3 ]",
+  "generated_at": "2026-12-11T21:23:28+0300",
+  "python": "3.13.18 (main, Dec  1 2026, 15:54:21) [Clang 23.1.3 ]",
   "platform": "Linux-6.2.15-100.fc36.x86_64-x86_64-with-glibc2.35",
   "seed": 42,
   "protocol": {
@@ -9,7 +9,9 @@
     "time_unit": "ms",
     "warmup": 1,
     "time_and_memory": "измеряются отдельными прогонами",
-    "load_files": "создаются вне измерения"
+    "load_files": "создаются вне измерения",
+    "concurrency": "не измеряется в этой работе",
+    "scaling_operation": "read -> validate -> features -> index"
   },
   "limitations": [
     "Синтетический учебный корпус, не реальные студенты.",
@@ -48,7 +50,7 @@
       "distinct_features": 420,
       "features_total": 868,
       "features_per_document_mean": 21.171,
-      "python_peak_bytes": 275133
+      "python_peak_bytes": 271373
     },
     "hashes": {
       "config": "d021a0023170099bd5b1db745d3a7d8e2a31a1f67e8e28ff755179bcd87bba44",
@@ -58,87 +60,93 @@
       "pairs_file": "b5e3827143484dad90519568c6f6cbf4b508ab16f5ef62e89bee81be166d27cf"
     }
   },
+  "profile": {
+    "profile_output": "reports/lab2/profile.txt",
+    "profiled": "read -> validate -> features -> index -> all eligible pairs",
+    "top_functions": 20,
+    "pairs": 361
+  },
   "timings": [
     {
       "name": "iter_corpus: разбор 41 сдачи",
       "repeat": 300,
-      "min_ms": 0.7872,
-      "median_ms": 0.8023,
-      "mean_ms": 0.8155,
-      "p95_ms": 0.9365,
-      "max_ms": 1.102
+      "min_ms": 0.8516,
+      "median_ms": 0.8742,
+      "mean_ms": 0.891,
+      "p95_ms": 0.9767,
+      "max_ms": 1.2074
     },
     {
       "name": "features: одна сдача, 3-граммы",
       "repeat": 500,
-      "min_ms": 0.0926,
-      "median_ms": 0.0939,
-      "mean_ms": 0.0958,
-      "p95_ms": 0.1023,
-      "max_ms": 0.142
+      "min_ms": 0.1022,
+      "median_ms": 0.1035,
+      "mean_ms": 0.106,
+      "p95_ms": 0.1113,
+      "max_ms": 0.3232
     },
     {
       "name": "build_feature_index: 41 сдача",
       "repeat": 100,
-      "min_ms": 3.645,
-      "median_ms": 3.7502,
-      "mean_ms": 3.8204,
-      "p95_ms": 4.2431,
-      "max_ms": 4.8604
+      "min_ms": 3.9597,
+      "median_ms": 4.0209,
+      "mean_ms": 4.0565,
+      "p95_ms": 4.3037,
+      "max_ms": 4.7869
     },
     {
       "name": "jaccard: одна пара признаков",
       "repeat": 2000,
-      "min_ms": 0.0041,
-      "median_ms": 0.0041,
-      "mean_ms": 0.0041,
-      "p95_ms": 0.0041,
-      "max_ms": 0.015
+      "min_ms": 0.0033,
+      "median_ms": 0.0033,
+      "mean_ms": 0.0034,
+      "p95_ms": 0.0034,
+      "max_ms": 0.0094
     },
     {
       "name": "compare_pair: одна пара + evidence",
       "repeat": 500,
-      "min_ms": 0.2249,
-      "median_ms": 0.2277,
-      "mean_ms": 0.2305,
-      "p95_ms": 0.2395,
-      "max_ms": 0.3141
+      "min_ms": 0.2408,
+      "median_ms": 0.2451,
+      "mean_ms": 0.2509,
+      "p95_ms": 0.2606,
+      "max_ms": 0.4481
     },
     {
       "name": "compare_pair: все допустимые пары",
       "repeat": 10,
-      "min_ms": 75.3967,
-      "median_ms": 76.0428,
-      "mean_ms": 75.9552,
-      "p95_ms": 76.3454,
-      "max_ms": 76.3454
+      "min_ms": 82.4149,
+      "median_ms": 83.0063,
+      "mean_ms": 83.2493,
+      "p95_ms": 85.1179,
+      "max_ms": 85.1179
     },
     {
       "name": "top_k: одна сдача, k=5",
       "repeat": 200,
-      "min_ms": 1.0501,
-      "median_ms": 1.0653,
-      "mean_ms": 1.0715,
-      "p95_ms": 1.1153,
-      "max_ms": 1.3866
+      "min_ms": 1.1403,
+      "median_ms": 1.1509,
+      "mean_ms": 1.1582,
+      "p95_ms": 1.2051,
+      "max_ms": 1.3665
     },
     {
       "name": "TinyTfidf.fit: только train",
       "repeat": 100,
-      "min_ms": 2.1816,
-      "median_ms": 2.2196,
-      "mean_ms": 2.2381,
-      "p95_ms": 2.3183,
-      "max_ms": 2.8804
+      "min_ms": 2.4077,
+      "median_ms": 2.4531,
+      "mean_ms": 2.4958,
+      "p95_ms": 2.6569,
+      "max_ms": 4.5383
     },
     {
       "name": "build_vectors: все сдачи",
       "repeat": 100,
-      "min_ms": 4.1005,
-      "median_ms": 4.1774,
-      "mean_ms": 4.2134,
-      "p95_ms": 4.4695,
-      "max_ms": 4.6433
+      "min_ms": 4.5044,
+      "median_ms": 4.5547,
+      "mean_ms": 4.5656,
+      "p95_ms": 4.6159,
+      "max_ms": 5.0294
     }
   ],
   "scaling": [
@@ -146,63 +154,84 @@
       "records": 100,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 1.8307,
-        "median_ms": 1.8686,
-        "max_ms": 1.8893
+        "min_ms": 1.9377,
+        "median_ms": 1.9425,
+        "max_ms": 1.9916
       },
       "index_build_ms": {
-        "min_ms": 3.2874,
-        "median_ms": 3.3045,
-        "max_ms": 3.3695
+        "min_ms": 3.4229,
+        "median_ms": 3.4602,
+        "max_ms": 3.4756
       },
-      "python_peak_bytes_median": 118323,
-      "python_peak_bytes_runs": [
-        118323,
-        118323,
-        118323
+      "read_peak_bytes_median": 109271,
+      "read_peak_bytes_runs": [
+        110337,
+        107426,
+        109271
       ],
+      "index_peak_bytes_median": 167900,
+      "index_peak_bytes_runs": [
+        167900,
+        167900,
+        167900
+      ],
+      "python_peak_bytes_median": 167900,
       "features_total_median": 800
     },
     {
       "records": 1000,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 17.682,
-        "median_ms": 17.804,
-        "max_ms": 18.2069
+        "min_ms": 18.7767,
+        "median_ms": 18.9741,
+        "max_ms": 19.0746
       },
       "index_build_ms": {
-        "min_ms": 32.5734,
-        "median_ms": 33.0679,
-        "max_ms": 34.1836
+        "min_ms": 34.9591,
+        "median_ms": 35.4277,
+        "max_ms": 36.6357
       },
-      "python_peak_bytes_median": 1879142,
-      "python_peak_bytes_runs": [
-        1879142,
-        1879142,
-        1879142
+      "read_peak_bytes_median": 793547,
+      "read_peak_bytes_runs": [
+        793547,
+        800207,
+        790622
       ],
+      "index_peak_bytes_median": 1894094,
+      "index_peak_bytes_runs": [
+        1894094,
+        1894094,
+        1894094
+      ],
+      "python_peak_bytes_median": 1894094,
       "features_total_median": 8000
     },
     {
       "records": 5000,
       "repeats": 3,
       "read_validate_ms": {
-        "min_ms": 86.1735,
-        "median_ms": 87.0006,
-        "max_ms": 87.8189
+        "min_ms": 92.6008,
+        "median_ms": 92.906,
+        "max_ms": 94.2651
       },
       "index_build_ms": {
-        "min_ms": 170.2221,
-        "median_ms": 170.2603,
-        "max_ms": 172.1397
+        "min_ms": 181.763,
+        "median_ms": 183.7601,
+        "max_ms": 196.8361
       },
-      "python_peak_bytes_median": 10353553,
-      "python_peak_bytes_runs": [
-        10353553,
-        10353553,
-        10351825
+      "read_peak_bytes_median": 3707238,
+      "read_peak_bytes_runs": [
+        3707040,
+        3707238,
+        3709140
       ],
+      "index_peak_bytes_median": 9792465,
+      "index_peak_bytes_runs": [
+        9790897,
+        9792465,
+        9792465
+      ],
+      "python_peak_bytes_median": 9792465,
       "features_total_median": 40000
     }
   ]

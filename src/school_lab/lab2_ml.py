@@ -67,6 +67,9 @@ def pair_features(
     tfidf_score: float | None,
 ) -> tuple[float, ...]:
     token_score = jaccard(left_features, right_features)
+    # Если у одной из сдач нет признаков (пустой или невалидный исходник),
+    # score не имеет смысла, даже когда объединение непустое.
+    token_missing = token_score is None or not left_features or not right_features
     intersection = len(left_features & right_features)
     smaller = min(len(left_features), len(right_features))
     token_overlap = intersection / smaller if smaller else 0.0
@@ -79,7 +82,7 @@ def pair_features(
         token_overlap,
         _has_template(left, assignment),
         _has_template(right, assignment),
-        float(token_score is None),
+        float(token_missing),
         float(tfidf_score is None),
     )
 

@@ -20,6 +20,13 @@ uv sync
 `uv sync` создаёт `.venv`, устанавливает пакет `school-lab` из `src/`
 и development-группу: `pytest`, `mypy`, `ruff`.
 
+ML и MLflow — опциональная группа; без неё ЛР 2 работает в режиме
+`--without-ml`:
+
+```bash
+uv sync --extra ml
+```
+
 ## Запуск тестов и проверок
 
 ```bash
@@ -127,6 +134,9 @@ src/school_lab/
   evaluation.py       split по семействам, порог, метрики
   lab2_feedback.py    рубрика и проверка цитат
   lab2_experiments.py конфигурация и хеши эксперимента
+  lab2_ml.py          признаки пары и ML-классификатор (optional)
+  lab2_mlflow.py      локальный экспорт прогона в MLflow (optional)
+  lab2_diagnostics.py контрольные случаи сходства и шаблона
 
 tests/                unit, контрактные и интеграционные тесты
 scripts/build_lab2_corpus.py  детерминированная сборка корпуса ЛР 2
@@ -235,18 +245,32 @@ Top-k кандидатов вместо всех пар:
 uv run school-lab compare --top-k 5
 ```
 
-Выбрать порог на validation и оценить test:
+Выбрать порог на validation и оценить test (token, TF-IDF и ML):
 
 ```bash
 uv run school-lab evaluate --output reports/lab2/experiment.json
 ```
 
-Измерить этапы и расход памяти отдельным скриптом
-(артефакт `reports/lab2/benchmark.json`):
+ML/MLflow — опциональная группа зависимостей:
+
+```bash
+uv sync --extra ml                 # scikit-learn + mlflow
+uv run school-lab evaluate --without-ml            # только token и TF-IDF
+uv run school-lab evaluate --mlflow                # записать прогон в MLflow
+uv run school-lab diagnose --output reports/lab2/diagnostics.json
+```
+
+По умолчанию MLflow пишет в локальный `reports/lab2/mlruns` (каталог в
+`.gitignore`); путь и имя эксперимента задаются `--mlflow-tracking-uri` и
+`--mlflow-experiment`.
+
+Измерить этапы, профиль и расход памяти отдельным скриптом
+(артефакты `reports/lab2/benchmark.json` и `reports/lab2/profile.txt`):
 
 ```bash
 uv run python scripts/measure_lab2.py \
   --sizes 100,1000,5000 --repeats 3 \
+  --profile-output reports/lab2/profile.txt \
   --output reports/lab2/benchmark.json
 ```
 
@@ -270,6 +294,14 @@ uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
   `recall_all_positives`.
 - `feedback` сначала измеримо отбирает кандидатов, затем проверяет ответ модели:
   критерии рубрики, статусы и точные цитаты строк.
+- ML-классификатор (`lab2_ml.py`) использует только производные от кода признаки
+  пары (`token_jaccard`, `tfidf_cosine`, `length_ratio`, `token_overlap`,
+  наличие шаблона, флаги отсутствия данных) и обучается только на парах train.
+  `derivation_relation`, `family_id` и `template_only` в признаки не входят.
+- Ошибки диагностируются с evidence: для каждой FP/FN пары сохраняются общие
+  3-граммы с диапазонами строк, диапазоны шаблона и число token-признаков.
+- Ablation `include_template` пересчитывает token-метод с шаблоном внутри
+  признаков и показывает, что общий разрешённый шаблон завышает сходство.
 - `scripts/measure_lab2.py` измеряет этапы корпуса и масштабирование индекса
   отдельными прогонами времени и памяти; `tracemalloc` показывает память
   Python-объектов и не равен полному RSS процесса.

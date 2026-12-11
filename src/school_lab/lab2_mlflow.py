@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 
 def _load_mlflow() -> Any:
+    # MLflow 3.x по умолчанию запрещает filesystem backend, но для учебного
+    # проекта локальный mlruns удобнее и не требует сервера.
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
+    os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
     try:
         return importlib.import_module("mlflow")
     except ImportError as exc:  # pragma: no cover - зависит от окружения
