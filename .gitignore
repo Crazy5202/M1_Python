@@ -11,3 +11,4 @@ launch_opencode.sh
 
 docs
 .coverage
+reports/lab2/mlruns/

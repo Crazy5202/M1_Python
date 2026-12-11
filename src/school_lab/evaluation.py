@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import cast
 
 from .analyzers import template_ranges
-from .features import InvalidSource, features
+from .features import InvalidSource, features, occurrences
 from .lab2_models import (
     CorpusRecord,
     Feature,
@@ -18,7 +18,7 @@ from .lab2_models import (
 )
 from .models import Assignment
 from .retrieval import eligible
-from .similarity import jaccard
+from .similarity import evidence_for_indices, jaccard, occurrence_index
 from .tfidf import cosine_sparse
 
 SPLIT_NAMES: tuple[SplitName, SplitName, SplitName] = ("train", "validation", "test")
@@ -221,6 +221,10 @@ def error_examples(
     threshold: float,
     *,
     limit: int = 20,
+    records: Mapping[str, CorpusRecord] | None = None,
+    assignments: Mapping[str, Assignment] | None = None,
+    n: int = 3,
+    exclude_template: bool = True,
 ) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
     for pair, (label, score) in zip(pairs, rows, strict=False):
@@ -229,19 +233,57 @@ def error_examples(
         predicted = score >= threshold
         if predicted == label:
             continue
-        result.append(
-            {
-                "pair_id": pair.pair_id,
-                "left": pair.left_id,
-                "right": pair.right_id,
-                "relation": pair.relation,
-                "template_only": pair.template_only,
-                "label": label,
-                "score": score,
-                "threshold": threshold,
-                "kind": "FP" if predicted else "FN",
-            }
-        )
+        item: dict[str, object] = {
+            "pair_id": pair.pair_id,
+            "left": pair.left_id,
+            "right": pair.right_id,
+            "relation": pair.relation,
+            "template_only": pair.template_only,
+            "label": label,
+            "score": score,
+            "threshold": threshold,
+            "kind": "FP" if predicted else "FN",
+        }
+        if records is not None and assignments is not None:
+            left = records.get(pair.left_id)
+            right = records.get(pair.right_id)
+            if left is not None and right is not None:
+                assignment = assignments[left.assignment_id]
+                try:
+                    left_occurrences = occurrences(
+                        left.source,
+                        assignment.allowed_template,
+                        n,
+                        exclude_template=exclude_template,
+                    )
+                    right_occurrences = occurrences(
+                        right.source,
+                        assignment.allowed_template,
+                        n,
+                        exclude_template=exclude_template,
+                    )
+                except InvalidSource:
+                    left_occurrences = []
+                    right_occurrences = []
+                item["evidence"] = [
+                    evidence.to_dict()
+                    for evidence in evidence_for_indices(
+                        occurrence_index(left_occurrences),
+                        occurrence_index(right_occurrences),
+                    )
+                ]
+                item["left_template_ranges"] = [
+                    list(value)
+                    for value in template_ranges(left.source, assignment.allowed_template)
+                ]
+                item["right_template_ranges"] = [
+                    list(value)
+                    for value in template_ranges(right.source, assignment.allowed_template)
+                ]
+                item["token_features"] = len(
+                    {occurrence.feature for occurrence in left_occurrences}
+                ) + len({occurrence.feature for occurrence in right_occurrences})
+        result.append(item)
         if len(result) >= limit:
             break
     return result

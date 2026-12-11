@@ -16,8 +16,11 @@
 from __future__ import annotations
 
 import argparse
+import cProfile
+import io
 import json
 import platform
+import pstats
 import statistics
 import sys
 import tempfile
@@ -104,6 +107,18 @@ def index_peak_bytes(
     finally:
         tracemalloc.stop()
     return peak, index
+
+
+def read_peak_bytes(path: Path) -> int:
+    tracemalloc.start()
+    try:
+        records = list(iter_corpus(path))
+        peak = tracemalloc.get_traced_memory()[1]
+        if not records:
+            raise AssertionError("Не прочитано ни одной записи")
+    finally:
+        tracemalloc.stop()
+    return peak
 
 
 def collect_metrics() -> dict[str, object]:
@@ -202,6 +217,7 @@ def measure_scaling(
             read_seconds: list[float] = []
             index_seconds: list[float] = []
             peaks: list[int] = []
+            read_peaks: list[int] = []
             feature_totals: list[int] = []
             for _ in range(repeats):
                 started = time.perf_counter()
@@ -223,6 +239,7 @@ def measure_scaling(
                 if len(measured) != size:
                     raise AssertionError("Индекс памяти построен не для всех записей")
                 del measured
+                read_peaks.append(read_peak_bytes(path))
                 del materialized
 
             result.append(
@@ -231,8 +248,11 @@ def measure_scaling(
                     "repeats": repeats,
                     "read_validate_ms": measure_duration_summary(read_seconds),
                     "index_build_ms": measure_duration_summary(index_seconds),
+                    "read_peak_bytes_median": statistics.median(read_peaks),
+                    "read_peak_bytes_runs": read_peaks,
+                    "index_peak_bytes_median": statistics.median(peaks),
+                    "index_peak_bytes_runs": peaks,
                     "python_peak_bytes_median": statistics.median(peaks),
-                    "python_peak_bytes_runs": peaks,
                     "features_total_median": statistics.median(feature_totals),
                 }
             )
@@ -307,6 +327,34 @@ def run_corpus_benchmarks(
     return [{"name": name, **measure(operation, repeat)} for name, operation, repeat in plan]
 
 
+def profile_processing(
+    records: list[CorpusRecord],
+    assignments: dict[str, Assignment],
+    output: Path | None,
+) -> dict[str, object]:
+    profiler = cProfile.Profile()
+    profiler.enable()
+    index = build_feature_index(records, assignments)
+    pairs = all_eligible_pairs(records)
+    for left, right in pairs:
+        compare_pair(left, right, assignments)
+    profiler.disable()
+    del index
+    buffer = io.StringIO()
+    stats = pstats.Stats(profiler, stream=buffer).strip_dirs().sort_stats("cumulative")
+    stats.print_stats(20)
+    text = buffer.getvalue()
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8")
+    return {
+        "profile_output": str(output) if output is not None else None,
+        "profiled": "read -> validate -> features -> index -> all eligible pairs",
+        "top_functions": 20,
+        "pairs": len(pairs),
+    }
+
+
 def environment() -> dict[str, object]:
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -320,6 +368,8 @@ def environment() -> dict[str, object]:
             "warmup": 1,
             "time_and_memory": "измеряются отдельными прогонами",
             "load_files": "создаются вне измерения",
+            "concurrency": "не измеряется в этой работе",
+            "scaling_operation": "read -> validate -> features -> index",
         },
         "limitations": [
             "Синтетический учебный корпус, не реальные студенты.",
@@ -331,12 +381,17 @@ def environment() -> dict[str, object]:
     }
 
 
-def build_report(sizes: tuple[int, ...], repeats: int) -> dict[str, object]:
+def build_report(
+    sizes: tuple[int, ...],
+    repeats: int,
+    profile_output: Path | None = None,
+) -> dict[str, object]:
     records = load_corpus(CORPUS)
     assignments = load_assignments(ASSIGNMENTS)
     return {
         **environment(),
         "metrics": collect_metrics(),
+        "profile": profile_processing(records, assignments, profile_output),
         "timings": run_corpus_benchmarks(records, assignments),
         "scaling": measure_scaling(sizes, repeats),
     }
@@ -354,11 +409,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sizes", type=parse_sizes, default=DEFAULT_SIZES)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", default=None)
+    parser.add_argument("--profile-output", default=None)
     args = parser.parse_args(argv)
     if args.repeats < 1:
         raise SystemExit("--repeats должен быть положительным")
 
-    payload = build_report(args.sizes, args.repeats)
+    profile_output = Path(args.profile_output) if args.profile_output else None
+    payload = build_report(args.sizes, args.repeats, profile_output)
     text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     if args.output:
         output = Path(args.output)
