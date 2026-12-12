@@ -1,19 +1,31 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from .ai import BatchConfig, LimitedModelAdapter, LocalModelStub
 from .analysis import AnalysisContext, AnalysisFailure, report_to_dict
-from .application import DEFAULT_ANALYZERS, build_application
+from .application import DEFAULT_ANALYZERS, Application, build_application
 from .config import AnalysisMode, Settings
 from .errors import SubmissionError
+from .executor import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_CONCURRENCY,
+    DEFAULT_QUEUE_LIMIT,
+    DEFAULT_TIMEOUT_S,
+    ExecutionConfig,
+)
 from .importer import import_submissions, load_assignments
+from .job_manager import JobManager
+from .jobs import JobError, JobStatus
 from .lab2_cli import register_subcommands
 from .manifest import build_manifest, write_manifest
+from .models import Assignment, Submission
 from .parser import decode_json, parse_submission
 from .sources import JSONLSource
 
@@ -64,11 +76,49 @@ def _analyze(args: argparse.Namespace) -> int:
     settings = Settings.from_env()
     mode = AnalysisMode(args.mode) if args.mode else settings.mode
     assignment_map = load_assignments(Path(args.assignment))
-    application = build_application()
     selected = tuple(args.analyzer) if args.analyzer else DEFAULT_ANALYZERS
+    adapter = LimitedModelAdapter(
+        LocalModelStub(),
+        batch=BatchConfig(
+            batch_size=args.batch_size,
+            model_concurrency_limit=args.model_concurrency,
+        ),
+    )
+    application = build_application(adapter)
 
-    reports: list[dict[str, object]] = []
-    with JSONLSource(Path(args.source)).open() as records:
+    config = ExecutionConfig(
+        executor=args.executor,
+        concurrency_limit=args.concurrency,
+        queue_limit=args.queue_limit,
+        timeout_s=args.timeout,
+        batch_size=args.batch_size,
+        model_concurrency_limit=args.model_concurrency,
+        fail_fast=args.fail_fast,
+    )
+
+    manager = JobManager(config=config, registry=application.registry)
+    jobs = _iter_jobs(
+        Path(args.source),
+        application,
+        assignment_map,
+        mode=mode,
+        config_version=args.config_version or settings.config_version_for(mode),
+        selected=selected,
+    )
+    return asyncio.run(_analyze_jobs(manager, jobs, show_jobs=args.show_jobs))
+
+
+async def _iter_jobs(
+    source: Path,
+    application: Application,
+    assignment_map: dict[str, Assignment],
+    *,
+    mode: AnalysisMode,
+    config_version: str,
+    selected: Sequence[str],
+) -> AsyncIterator[tuple[Submission, AnalysisContext, str]]:
+    """Ленивый источник заданий: сдача принимается по мере обработки."""
+    with JSONLSource(source).open() as records:
         for record in records:
             if record.error is not None:
                 raise record.error
@@ -84,17 +134,42 @@ def _analyze(args: argparse.Namespace) -> int:
             context = AnalysisContext(
                 assignment=assignment,
                 mode=mode,
-                config_version=args.config_version or settings.config_version_for(mode),
+                config_version=config_version,
             )
-            for report in application.analysis_service.run_all(
-                submission.submission_id,
-                context,
-                selected,
-            ):
-                reports.append(report_to_dict(report))
+            for analyzer_id in selected:
+                yield submission, context, analyzer_id
 
-    _print_json(reports)
-    return 0
+
+async def _analyze_jobs(
+    manager: JobManager,
+    jobs: AsyncIterator[tuple[Submission, AnalysisContext, str]],
+    *,
+    show_jobs: bool,
+) -> int:
+    try:
+        outcomes = await manager.run_stream(jobs)
+    finally:
+        await manager.ashutdown()
+
+    reports = [report_to_dict(outcome.report) for outcome in outcomes if outcome.report]
+    rejected = [item.to_dict() for item in manager.rejected()]
+    if show_jobs:
+        _print_json(
+            {
+                "reports": reports,
+                "jobs": [outcome.job.to_dict() for outcome in outcomes],
+                "rejected": rejected,
+                "counts": manager.counts(),
+                "execution_config": manager.config.to_dict(),
+                "execution_config_hash": manager.config.config_hash(),
+                "max_in_flight": manager.max_in_flight,
+            }
+        )
+    else:
+        _print_json(reports)
+
+    failures = any(outcome.job.status is not JobStatus.SUCCEEDED for outcome in outcomes)
+    return 1 if failures or rejected else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,6 +242,52 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Имя анализатора из реестра; можно указать несколько раз",
     )
+    analyze_parser.add_argument(
+        "--executor",
+        choices=["thread", "process"],
+        default="thread",
+        help="Исполнитель синхронных анализаторов",
+    )
+    analyze_parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=DEFAULT_CONCURRENCY,
+        help="Лимит одновременно работающих анализаторов",
+    )
+    analyze_parser.add_argument(
+        "--queue-limit",
+        type=int,
+        default=DEFAULT_QUEUE_LIMIT,
+        help="Максимальный размер очереди заданий",
+    )
+    analyze_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT_S,
+        help="Тайм-аут задания в секундах",
+    )
+    analyze_parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=DEFAULT_BATCH_SIZE,
+        help="Размер пакета заданий модельного адаптера",
+    )
+    analyze_parser.add_argument(
+        "--model-concurrency",
+        type=int,
+        default=DEFAULT_CONCURRENCY,
+        help="Лимит конкурентных обращений к модельному адаптеру",
+    )
+    analyze_parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Остановиться на первой ошибке вместо сбора всех результатов",
+    )
+    analyze_parser.add_argument(
+        "--show-jobs",
+        action="store_true",
+        help="Добавить к отчётам сводку заданий и параметров исполнения",
+    )
     analyze_parser.set_defaults(handler=_analyze)
 
     register_subcommands(subparsers)
@@ -198,6 +319,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "code": "analysis_error",
                     "field": "analysis",
                     "message": str(exc),
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    except JobError as exc:
+        print(
+            json.dumps(
+                {
+                    "code": exc.code.value,
+                    "field": "job",
+                    "message": exc.message,
                 },
                 ensure_ascii=False,
             ),

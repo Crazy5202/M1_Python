@@ -40,6 +40,9 @@ uv run mypy
 Тесты включают unit, контрактные и интеграционные сценарии: импорт,
 повреждённый JSON, неверные типы, дубликат, конфликт, отказ анализатора,
 освобождение файла, диапазоны `evidence` и неизменность исходной сдачи.
+Для ЛР 3 добавлены асинхронные тесты (`pytest-asyncio`): лимиты
+одновременности и очереди, тайм-ауты, отмена, коды ошибок модели, оба
+исполнителя и флаги CLI.
 
 ## Команды CLI
 
@@ -73,6 +76,16 @@ uv run school-lab analyze \
   --source data/submissions.jsonl \
   --assignment data/assignments.json \
   --analyzer length --analyzer requirements
+```
+
+Конкурентный запуск с явными лимитами и сводкой заданий (ЛР 3):
+
+```bash
+uv run school-lab analyze \
+  --source data/submissions.jsonl \
+  --assignment data/assignments.json \
+  --concurrency 4 --queue-limit 64 --timeout 30 \
+  --executor thread --batch-size 1 --show-jobs
 ```
 
 Альтернативный запуск через модуль:
@@ -123,6 +136,9 @@ src/school_lab/
   registry.py         реестр фабрик анализаторов
   analysis_service.py выбор анализатора по реестру и проверка отчёта
   ai.py               InputPreparer, FeedbackBuilder, RequirementsAnalyzer, stub
+  jobs.py             AnalysisJob, JobSpec, статусы и коды ошибок
+  executor.py         пулы потоков и процессов, ExecutionConfig
+  job_manager.py      очередь, лимиты, тайм-ауты, отмена, collect-errors
   application.py      явная сборка репозитория, сервисов и реестра
   manifest.py         построение и чтение manifest
   cli.py              командная строка
@@ -139,13 +155,19 @@ src/school_lab/
   lab2_ml.py          признаки пары и ML-классификатор (optional)
   lab2_mlflow.py      локальный экспорт прогона в MLflow (optional)
   lab2_diagnostics.py контрольные случаи сходства и шаблона
+  worker.py           синхронный вход анализатора для пула процессов
+  lab3_bench.py       синтетические CPU/I/O анализаторы для замеров
 
 tests/                unit, контрактные и интеграционные тесты
+tests/lab3_helpers.py управляемые адаптеры: задержка, ошибка, зависание
 scripts/build_lab2_corpus.py  детерминированная сборка корпуса ЛР 2
 scripts/measure_lab1.py       замеры времени ЛР 1
 scripts/measure_lab2.py       замеры времени и памяти ЛР 2
+scripts/measure_lab3.py       потоки против процессов и лаг event loop
 reports/lab_1_report.md       отчёт по этапам A и B
 reports/lab_2_report.md       отчёт по ЛР 2
+reports/lab_3_report.md       отчёт по ЛР 3, этап A
+reports/lab3/benchmark.json   результаты замеров ЛР 3
 ```
 
 ## Контракт анализатора
@@ -312,3 +334,101 @@ uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
 
 Подробный отчёт: `reports/lab_2_report.md`; машинные артефакты — в
 `reports/lab2/`.
+
+## Лабораторная 3 — ограниченный исполнитель
+
+ЛР 3 добавляет конкурентное выполнение, не превращая доменную модель в
+async. Синхронные `Analyzer` и `AnalysisService` не меняются; асинхронность
+находится снаружи, в менеджере заданий.
+
+### Задание и его жизненный цикл
+
+`AnalysisJob` (`jobs.py`) фиксирует `job_id`, `submission_id`,
+`submission_hash`, `analyzer_id`, `config_hash`, `status`, `attempt_no`,
+временные метки, `batch_id`/`batch_size` и код ошибки. `config_hash` — это
+`AnalysisContext.config_hash()` из ЛР 1; хеш параметров исполнения хранится
+отдельно (`ExecutionConfig.config_hash()`).
+
+Статусы: `queued → running → succeeded | failed | timed_out | cancelled`,
+а также `rejected` для явного отказа в постановке. Переходы проверяются
+`ensure_transition`, поэтому повторное завершение или возврат в `running`
+невозможны. `attempt_no` в этой работе всегда `1`: повторы временных ошибок
+относятся к ЛР 4.
+
+Коды ошибок задания: `queue_full`, `job_timeout`, `cancelled`,
+`model_timeout`, `model_unavailable`, `invalid_model_response`,
+`analysis_error`, `internal_error`.
+
+### Постановка, лимиты и отмена
+
+- `JobManager.submit` только регистрирует задание. При заполненной очереди
+  (`queue_limit`) постановка отклоняется `JobQueueFull`, сдача в репозитории
+  остаётся нетронутой, отказ попадает в `rejected()`.
+- `JobManager.run_stream` — режим CLI: постановка и выполнение переплетены.
+  Окно «в полёте» ограничено `concurrency_limit + queue_limit`; когда оно
+  занято, ленивый источник приостанавливается. Поэтому корпус больше лимита
+  обрабатывается порциями, очередь не растёт, а `max_in_flight` в
+  `--show-jobs` подтверждает границу. Прямой `submit` сверх лимита
+  по-прежнему даёт `queue_full`.
+- `JobManager.run_pending` выполняет уже поставленные задания:
+  `concurrency_limit` ограничивает число одновременно работающих
+  анализаторов, каждый job получает `asyncio.timeout(timeout_s)`.
+- `cancel(job_id)` отменяет задание до старта или вызывает `task.cancel()`
+  для запущенного. `CancelledError` пробрасывается, а задание получает
+  статус `cancelled` с кодом `cancelled`.
+- `shutdown()`/`ashutdown()` отменяют ожидающие задания, дожидаются задач и
+  останавливают пул, поэтому после остановки не остаётся задач, которыми
+  исполнитель уже не управляет.
+
+Политика ошибок по умолчанию — `collect-errors`: сбой одного задания не
+теряет остальные результаты, и все успешные отчёты печатаются. Флаг
+`--fail-fast` останавливает прогон на первой ошибке.
+
+### Исполнители и модельный адаптер
+
+`Executor` работает через `ThreadPoolExecutor` или `ProcessPoolExecutor`.
+Потоки используют переданный реестр; процессы собирают реестр внутри
+воркера (по строке `модуль:фабрика` либо `build_registry`). `LimitedModelAdapter`
+ограничивает конкурентные обращения к модели и фиксирует `batch_size`
+в `BatchConfig`; `TimeoutError` → `model_timeout`, недоступность →
+`model_unavailable`, невалидный ответ → `invalid_model_response`.
+
+`StubFeedbackAnalyzer` и реальный адаптер используют один и тот же
+`ModelAdapter.generate`, поэтому замена stub не меняет управление заданием.
+
+### Флаги `analyze`
+
+| Флаг | По умолчанию | Назначение |
+|---|---|---|
+| `--executor {thread,process}` | `thread` | пул исполнителя |
+| `--concurrency` | `4` | лимит одновременных анализаторов |
+| `--queue-limit` | `64` | предел очереди до явного отказа |
+| `--timeout` | `30` | тайм-аут задания, секунды |
+| `--batch-size` | `1` | размер пакета модельных запросов |
+| `--model-concurrency` | `4` | лимит обращений к модели |
+| `--fail-fast` | выключен | остановка на первой ошибке |
+| `--show-jobs` | выключен | сводка заданий и конфигурации |
+
+Без `--show-jobs` вывод остаётся прежним: JSON-массив отчётов в детерминированном
+порядке источник × анализаторы. С `--show-jobs` печатается объект `reports`,
+`jobs`, `rejected`, `counts`, `execution_config`, `execution_config_hash` и
+`max_in_flight`. Код возврата `0` — все задания успешны; `1` — есть ошибки,
+тайм-ауты, отмены или отказы; `2` — конфигурационная ошибка argparse.
+
+`analyze` использует `JobManager.run_stream`: сдача принимается лениво, а
+постановка приостанавливается, пока окно `concurrency_limit + queue_limit`
+занято. Поэтому корпус из 18 сдач при `--queue-limit 16` не отклоняется
+целиком, и `--queue-limit` ограничивает именно очередь, а не размер корпуса.
+
+### Замеры
+
+```bash
+uv run python scripts/measure_lab3.py \
+  --output reports/lab3/benchmark.json
+```
+
+Скрипт сравнивает потоки и процессы на реальных анализаторах, CPU-bound
+цикле и I/O-bound ожидании, измеряет wall time, лаг event loop, накладные
+расходы и память. Результаты и обоснование выбора исполнителя —
+в `reports/lab_3_report.md`.
+

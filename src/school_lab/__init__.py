@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from .ai import (
+    BatchConfig,
     FeatureInputPreparer,
     FeedbackBuilder,
     InputPreparer,
+    InvalidModelResponse,
+    LimitedModelAdapter,
     LocalModelStub,
     ModelAdapter,
     ModelFeedback,
+    ModelUnavailable,
     PreparedInput,
     PromptInputPreparer,
     RequirementsAnalyzer,
@@ -25,7 +29,7 @@ from .analysis import (
     report_to_dict,
     validate_report,
 )
-from .analysis_service import AnalysisService
+from .analysis_service import AnalysisService, analyze_with_registry
 from .analyzers import (
     DeclarationAnalyzer,
     LengthAnalyzer,
@@ -33,7 +37,13 @@ from .analyzers import (
     nonempty_line_numbers,
     template_ranges,
 )
-from .application import DEFAULT_ANALYZERS, Application, build_application, build_registry
+from .application import (
+    DEFAULT_ANALYZERS,
+    Application,
+    build_application,
+    build_registry,
+    build_registry_with_limits,
+)
 from .config import AnalysisMode, Settings
 from .corpus import (
     iter_corpus,
@@ -50,6 +60,12 @@ from .evaluation import (
     choose_threshold,
     make_split,
     metrics,
+)
+from .executor import (
+    ExecutionConfig,
+    Executor,
+    run_analyzer,
+    run_analyzer_in_worker,
 )
 from .features import (
     InvalidSource,
@@ -71,6 +87,19 @@ from .importer import (
     import_source,
     import_submissions,
     load_assignments,
+)
+from .job_manager import JobManager, error_code_for
+from .jobs import (
+    AnalysisJob,
+    JobError,
+    JobErrorCode,
+    JobOutcome,
+    JobQueueFull,
+    JobRequest,
+    JobSpec,
+    JobStatus,
+    RejectedJob,
+    new_job,
 )
 from .lab2_experiments import SimilarityConfig, corpus_hash, pair_cache_key
 from .lab2_feedback import InvalidFeedback, build_retrieval_context, validate_feedback
@@ -116,6 +145,7 @@ __all__ = [
     "AIDeclaration",
     "Acceptance",
     "AnalysisContext",
+    "AnalysisJob",
     "CorpusRecord",
     "AnalysisFailure",
     "AnalysisMode",
@@ -125,10 +155,13 @@ __all__ = [
     "AnalyzerRegistry",
     "Application",
     "Assignment",
+    "BatchConfig",
     "DEFAULT_ANALYZERS",
     "DeclarationAnalyzer",
     "ErrorCode",
     "Evidence",
+    "ExecutionConfig",
+    "Executor",
     "FeatureInputPreparer",
     "FeedbackBuilder",
     "Finding",
@@ -138,15 +171,27 @@ __all__ = [
     "InMemorySource",
     "InMemorySubmissionRepository",
     "InputPreparer",
+    "InvalidModelResponse",
     "JSONLSource",
+    "JobError",
+    "JobErrorCode",
+    "JobManager",
+    "JobOutcome",
+    "JobQueueFull",
+    "JobRequest",
+    "JobSpec",
+    "JobStatus",
     "LengthAnalyzer",
+    "LimitedModelAdapter",
     "LocalModelStub",
     "Manifest",
     "ManifestEntry",
     "ModelAdapter",
     "ModelFeedback",
+    "ModelUnavailable",
     "PreparedInput",
     "PromptInputPreparer",
+    "RejectedJob",
     "RequirementsAnalyzer",
     "RubricFeedbackBuilder",
     "Settings",
@@ -158,17 +203,21 @@ __all__ = [
     "SubmissionService",
     "SubmissionSource",
     "TemplateAnalyzer",
+    "analyze_with_registry",
     "build_application",
     "build_manifest",
     "build_registry",
+    "build_registry_with_limits",
     "canonical_json",
     "code_hash",
     "decode_json",
+    "error_code_for",
     "import_source",
     "import_submissions",
     "load_assignments",
     "make_report",
     "manifest_to_dict",
+    "new_job",
     "nonempty_line_numbers",
     "parse_assignment",
     "parse_corpus_record",
@@ -176,6 +225,8 @@ __all__ = [
     "parse_submission",
     "read_manifest",
     "report_to_dict",
+    "run_analyzer",
+    "run_analyzer_in_worker",
     "stable_hash",
     "submission_hash",
     "template_ranges",

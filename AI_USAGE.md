@@ -10,8 +10,6 @@
 
 ### Что делал агент
 
-Выполнены под контролем студента.
-
 #### Этап A
 
 - Проектирование и создание структуры пакета в `src`-layout (`src/school_lab/`).
@@ -52,8 +50,6 @@
   база данных и реальные вызовы модели относятся к следующим работам.
 
 ## Лабораторная 2
-
-Работа выполнена под контролем студента, в той же агентной сессии OpenCode.
 
 ### Что делал агент
 
@@ -117,3 +113,58 @@
   заглушкой.
 - Замеры выполняет `scripts/measure_lab2.py`; время и память измеряются
   отдельно, `tracemalloc` не заменяет измерение полного RSS.
+
+## Лабораторная 3
+
+### Что делал агент
+
+#### Этап А
+
+- Модель задания `jobs.py`: `AnalysisJob` с `job_id`, `submission_id`,
+  `submission_hash`, `analyzer_id`, `config_hash`, `status`, `attempt_no`,
+  временными метками и полями batch; проверяемые переходы статусов;
+  отдельные коды ошибок задания.
+- `executor.py` — `ExecutionConfig` с `concurrency_limit`, `queue_limit`,
+  `timeout_s`, `batch_size`, `model_concurrency_limit`, `fail_fast` и
+  `Executor` над `ThreadPoolExecutor` / `ProcessPoolExecutor`.
+- `job_manager.py` — разделение постановки и выполнения, ограниченная
+  очередь с явным `queue_full`, семафор конкуренции, `asyncio.timeout`,
+  отмена до старта и во время, `collect-errors`/`fail-fast`, корректная
+  остановка пула.
+- `worker.py` — импортируемая точка входа для пула процессов (реестр
+  собирается внутри воркера).
+- `ai.py` — `LimitedModelAdapter` с лимитом конкурентных обращений и
+  фиксированным `BatchConfig`; типизированные ошибки `model_timeout`,
+  `model_unavailable`, `invalid_model_response`.
+- `application.py` — `build_registry(model=...)` и
+  `build_registry_with_limits`; `analysis_service.py` — выделенная
+  `analyze_with_registry`; `cli.py` — флаги `analyze` (`--executor`,
+  `--concurrency`, `--queue-limit`, `--timeout`, `--batch-size`,
+  `--model-concurrency`, `--fail-fast`, `--show-jobs`).
+- `scripts/measure_lab3.py` и `lab3_bench.py` — сравнение потоков и
+  процессов на реальной, CPU-bound и I/O-bound нагрузке; артефакт
+  `reports/lab3/benchmark.json`.
+- Тесты `tests/test_lab3_*.py` и управляемые адаптеры
+  `tests/lab3_helpers.py`; отчёт `reports/lab_3_report.md`, обновления
+  `README.md` и `pyproject.toml` (`pytest-asyncio`).
+
+### Что выполнено самостоятельно
+
+- Решение оставить доменную модель синхронной и вынести конкурентность в
+  менеджер заданий.
+- Выбор политики ошибок по умолчанию (`collect-errors`) и формы вывода CLI.
+- Интерпретация замеров и выбор `thread` исполнителем по умолчанию при
+  доступном `process`.
+- Проверка прогонов, чтение отчёта и корректировка формулировок.
+
+### Ограничения
+
+- Реальные LLM не вызываются: модельный слой проверяется детерминированной
+  заглушкой и fake-адаптерами с управляемыми ошибками.
+- Синхронный адаптер нельзя прервать посреди вызова; тайм-аут и отмена
+  освобождают управляющее задание, но рабочий поток/процесс дорабатывает
+  вызов.
+- Процессный исполнитель не наследует monkeypatch основного процесса.
+- Повторы временных ошибок (`attempt_no > 1`) и восстановление состояния
+  после перезапуска относятся к ЛР 4.
+- `tracemalloc` показывает память Python-объектов, а не полный RSS.

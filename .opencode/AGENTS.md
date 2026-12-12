@@ -1,4 +1,4 @@
 - Access files and directories only inside the project's workspace.
 - Manage packages only within the project's virtual environment.
-- Out of `git` commands only allowed to run `git status` and `git diff` to check the current status of the repository.
+- Out of `git` commands only allowed to run `git status`, `git diff`, `git show`, `git log` to check the current status of the repository.
 Never run other `git` commands directly or indirectly through scripts.

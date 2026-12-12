@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from threading import BoundedSemaphore, Lock
+from typing import Protocol, cast, runtime_checkable
 
 from .analysis import (
     AnalysisContext,
@@ -13,6 +14,7 @@ from .analysis import (
     make_report,
 )
 from .errors import SubmissionError
+from .jobs import JobError, JobErrorCode
 from .models import Submission
 from .parser import require_bool, require_fields, require_object, require_string
 
@@ -142,6 +144,120 @@ class LocalModelStub:
         }
 
 
+class ModelUnavailable(Exception):
+    """Модельный адаптер недоступен (сеть, сервис, лимиты провайдера)."""
+
+
+class InvalidModelResponse(AnalysisFailure):
+    """Ответ модели не соответствует контракту; отдельный код задания."""
+
+
+@dataclass(frozen=True, slots=True)
+class BatchConfig:
+    """Фиксированная конфигурация пакетной обработки модельных запросов."""
+
+    batch_size: int = 1
+    model_concurrency_limit: int = 1
+
+    def __post_init__(self) -> None:
+        if self.batch_size < 1:
+            raise ValueError("batch_size должен быть не меньше 1")
+        if self.model_concurrency_limit < 1:
+            raise ValueError("model_concurrency_limit должен быть не меньше 1")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "batch_size": self.batch_size,
+            "model_concurrency_limit": self.model_concurrency_limit,
+        }
+
+    def config_hash(self) -> str:
+        from .hashing import stable_hash
+
+        return stable_hash(self.to_dict())
+
+
+class LimitedModelAdapter:
+    """Ограничивает конкурентные обращения к модельному адаптеру.
+
+    Замена stub на настоящий адаптер не меняет управление заданием:
+    снаружи тот же `ModelAdapter.generate`.
+    """
+
+    def __init__(
+        self,
+        inner: ModelAdapter,
+        *,
+        batch: BatchConfig | None = None,
+        timeout_s: float | None = None,
+    ) -> None:
+        self._inner = inner
+        self._batch = batch or BatchConfig()
+        self._timeout_s = timeout_s
+        self._semaphore = BoundedSemaphore(self._batch.model_concurrency_limit)
+        self._lock = Lock()
+        self._active = 0
+        self.max_active = 0
+        self.call_count = 0
+
+    @property
+    def batch_config(self) -> BatchConfig:
+        return self._batch
+
+    def generate(self, payload: Mapping[str, object]) -> object:
+        return self._call(lambda: self._inner.generate(payload))
+
+    def generate_batch(
+        self,
+        payloads: Sequence[Mapping[str, object]],
+    ) -> list[object]:
+        """Обработать пакеты фиксированного размера под одной квотой."""
+        results: list[object] = []
+        for start in range(0, len(payloads), self._batch.batch_size):
+            chunk = tuple(payloads[start : start + self._batch.batch_size])
+            results.extend(self._generate_chunk(chunk))
+        return results
+
+    def _generate_chunk(
+        self,
+        chunk: tuple[Mapping[str, object], ...],
+    ) -> list[object]:
+        return cast(
+            list[object],
+            self._call(lambda: [self._inner.generate(item) for item in chunk]),
+        )
+
+    def _call(self, operation: Callable[[], object]) -> object:
+        if self._timeout_s:
+            if not self._semaphore.acquire(timeout=self._timeout_s):
+                raise JobError(
+                    JobErrorCode.MODEL_TIMEOUT,
+                    "Модельный адаптер не получил разрешение за отведённое время",
+                )
+        else:
+            self._semaphore.acquire()
+        with self._lock:
+            self._active += 1
+            self.max_active = max(self.max_active, self._active)
+            self.call_count += 1
+        try:
+            return operation()
+        except TimeoutError as exc:
+            raise JobError(
+                JobErrorCode.MODEL_TIMEOUT,
+                "Модельный адаптер превысил тайм-аут",
+            ) from exc
+        except (ConnectionError, ModelUnavailable) as exc:
+            raise JobError(
+                JobErrorCode.MODEL_UNAVAILABLE,
+                "Модельный адаптер недоступен",
+            ) from exc
+        finally:
+            with self._lock:
+                self._active -= 1
+            self._semaphore.release()
+
+
 def parse_feedback(raw: object) -> ModelFeedback:
     try:
         data = require_object(raw, "feedback")
@@ -165,7 +281,7 @@ def parse_feedback(raw: object) -> ModelFeedback:
             ),
         )
     except SubmissionError as exc:
-        raise AnalysisFailure(f"Ответ модели отклонён: {exc.field}: {exc.message}") from exc
+        raise InvalidModelResponse(f"Ответ модели отклонён: {exc.field}: {exc.message}") from exc
 
 
 class RequirementsAnalyzer:
