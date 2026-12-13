@@ -248,8 +248,8 @@ def _add_user(args: argparse.Namespace) -> int:
 def _serve(args: argparse.Namespace) -> int:
     """Запустить HTTP API; uvicorn импортируется лениво как extra-зависимость."""
     try:
-        import uvicorn  # type: ignore[import-not-found]
-    except ImportError as exc:  # pragma: no cover - зависит от окружения
+        import uvicorn
+    except ImportError as exc:
         raise ValueError("Установите extra-группу api: uv sync --extra api") from exc
 
     app = _build_app(args)

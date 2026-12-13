@@ -508,7 +508,7 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE`. Схе
 ### Команды
 
 ```bash
-uv sync --extra api                     # fastapi + uvicorn
+uv sync --extra api                     # fastapi + uvicorn + httpx2
 uv run school-lab init-db --db data/lab3/app.db \
   --source data/submissions.jsonl --assignments data/assignments.json
 uv run school-lab add-user --role teacher --user-id teacher-1 \
