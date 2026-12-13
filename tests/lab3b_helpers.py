@@ -101,6 +101,7 @@ def make_runtime_with_config(
         repository.save_assignment(assignment)
     store = SqliteJobStore(database)
     manager = JobManager(config=config, registry=registry, store=store)
+    store.recovery_policy = manager.policy
     service = Lab3Service(
         repository=repository,
         assignments=assignments,
@@ -270,6 +271,19 @@ def one_submission_raw(student_id: str = STUDENT_ID) -> dict[str, object]:
     return payload
 
 
+def submission_variant(index: int, student_id: str = STUDENT_ID) -> dict[str, object]:
+    """Сдача с уникальным `submission_id`: отдельная линия анализа.
+
+    В модели ЛР 4 задание — устойчивая единица работы по линии
+    ``(submission_id, analyzer_id, config_hash)``, поэтому несколько заданий
+    для одного анализатора требуют разных сдач.
+    """
+    payload = one_submission_raw(student_id)
+    payload["submission_id"] = f"{payload['submission_id']}-{index}"
+    payload["code"] = f"# вариант {index}\n" + str(payload["code"])
+    return payload
+
+
 __all__ = [
     "ASSIGNMENT_ID",
     "BlockingAnalyzer",
@@ -288,6 +302,7 @@ __all__ = [
     "make_runtime",
     "make_runtime_with_config",
     "one_submission_raw",
+    "submission_variant",
     "wait_for_status",
     "wait_until",
 ]

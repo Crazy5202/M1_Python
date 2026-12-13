@@ -20,7 +20,7 @@
 - CLI (`cli.py`, `__main__.py`) и публичный фасад пакета (`__init__.py`).
 - Настройка `pyproject.toml` (сборка, точка входа, pytest/mypy/ruff), тесты (`tests/`), наполнение `data/` и документация в `README.md`.
 
-#### Этап B
+#### Этап Б
 
 - Черновик контракта `AnalysisReport` / `Finding` / `Evidence` и функции
   `validate_report` по материалам ноутбука.
@@ -116,9 +116,9 @@
 
 ## Лабораторная 3
 
-### Что делал агент
+### Этап А
 
-#### Этап А
+#### Что делал агент
 
 - Модель задания `jobs.py`: `AnalysisJob` с `job_id`, `submission_id`,
   `submission_hash`, `analyzer_id`, `config_hash`, `status`, `attempt_no`,
@@ -148,7 +148,7 @@
   `tests/lab3_helpers.py`; отчёт `reports/lab_3_report.md`, обновления
   `README.md` и `pyproject.toml` (`pytest-asyncio`).
 
-### Что выполнено самостоятельно
+#### Что выполнено самостоятельно
 
 - Решение оставить доменную модель синхронной и вынести конкурентность в
   менеджер заданий.
@@ -159,7 +159,7 @@
 
 ### Этап Б: durable-состояние и HTTP API
 
-#### Что сгенерировано ИИ
+#### Что делал агент
 
 - `src/school_lab/job_store.py` — порт `JobStore`, `InMemoryJobStore`,
   `IdempotencyPayload`, `RecoveryReport`; перевод `JobManager` на порт без
@@ -189,6 +189,45 @@
 - Интерпретация замеров sequential/concurrent и вывод о выигрыше на
   I/O-bound нагрузке.
 
+## Лабораторная 4 
+
+### этап А: отказы и восстановление
+
+#### Что сделал агент
+
+- `src/school_lab/retry.py` — `ErrorClass`, `classify_error`, `RetryPolicy`
+  с backoff, jitter и внедряемыми `rng`/`clock`.
+- `src/school_lab/jobs.py` — `JobAttempt`, проекция попытки в `AnalysisJob`,
+  `attempt_is_terminal`/`job_is_terminal`, новые коды ошибок.
+- `src/school_lab/job_store.py` и `sqlite_store.py` — порт и SQLite-схема v2:
+  `job_attempts`, двухфазные `save_report`/`confirm_attempt`, частичный
+  уникальный индекс канонического отчёта, `not_before`, `recover()` по
+  сохранённому отчёту, `SchemaVersionError`.
+- `src/school_lab/job_manager.py` — двухфазное выполнение, повтор transient
+  ошибок, `FaultHook` для точек `after_compute`/`after_save`, запись журналов.
+- `src/school_lab/observability.py` и `artifacts.py` — JSON-журнал по
+  allowlist и проверка схемы/свежести ML-артефакта.
+- `src/school_lab/ai.py` — `InputTooLong`, `InvalidEvidence`, критерии
+  `satisfied/not_satisfied/insufficient_evidence`, доверенная рубрика и защита
+  от prompt injection.
+- CLI/API: `summary`, `init-db --reset`, флаги retry, `correlation_id`,
+  `GET /stats`, `attempts` и `is_canonical` в ответах.
+- Тесты `tests/test_lab4_*.py`, помощники `tests/lab4_helpers.py`, обновление
+  тестов ЛР 3 под модель «одна линия — один job».
+
+#### Что выполнено самостоятельно
+
+- Выбор варианта представления попыток: устойчивый `job_id` по линии анализа
+  и отдельная таблица `job_attempts`.
+- Решение о каноническом отчёте на линии
+  `(submission_id, analyzer_id, config_hash)`.
+- Отказ от fallback на локальный baseline в пользу `review_required` и
+  диагностического `processing_error`.
+- Отказ от миграции v1→v2: старая БД отвергается понятной ошибкой.
+- Политика повторов по умолчанию: только недоступность/тайм-аут модели, три
+  попытки; тайм-аут задания, внутренняя ошибка и прерывание — по флагам.
+- Проверка сценариев остановки, чтение отчёта и корректировка формулировок.
+
 ### Ограничения
 
 - Реальные LLM не вызываются: модельный слой проверяется детерминированной
@@ -198,4 +237,9 @@
   вызов.
 - Процессный исполнитель не наследует monkeypatch основного процесса.
 - SQLite — один писатель; многопроцессный запуск API не поддерживается.
+- В модели ЛР 4 задание — линия анализа, поэтому несколько заданий одного
+  анализатора требуют разных сдач; повтор одной сдачи даёт новую попытку того
+  же `job_id`. Это заметно поменяло тесты ЛР 3 (`submission_variant`).
+- Fallback на локальный baseline не реализован: окончательный сбой требует
+  ручного разбора в соответствии с выбранным вариантом приёмки.
 - `tracemalloc` показывает память Python-объектов, а не полный RSS.

@@ -65,6 +65,11 @@ class AnalysisReport:
     findings: tuple[Finding, ...]
     created_at: str
     review_required: bool = False
+    provenance: dict[str, object] | None = None
+
+    def provenance_payload(self) -> dict[str, object]:
+        """Происхождение результата: реальный анализатор, fallback, причина."""
+        return dict(self.provenance or {})
 
 
 @runtime_checkable
@@ -151,6 +156,7 @@ def make_report(
     review_required: bool = False,
     report_id: str | None = None,
     created_at: str | None = None,
+    provenance: dict[str, object] | None = None,
 ) -> AnalysisReport:
     report = AnalysisReport(
         report_id=report_id or str(uuid4()),
@@ -162,6 +168,7 @@ def make_report(
         findings=findings,
         created_at=created_at or datetime.now(UTC).isoformat(),
         review_required=review_required,
+        provenance=dict(provenance) if provenance else None,
     )
     validate_report(report, submission, context)
     return report

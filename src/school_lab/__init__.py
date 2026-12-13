@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from .ai import (
+    CRITERION_STATUSES,
     BatchConfig,
+    CriterionVerdict,
     FeatureInputPreparer,
     FeedbackBuilder,
     InputPreparer,
+    InputTooLong,
+    InvalidEvidence,
     InvalidModelResponse,
     LimitedModelAdapter,
     LocalModelStub,
@@ -54,7 +58,7 @@ from .corpus import (
     write_pairs,
     write_split,
 )
-from .errors import ErrorCode, SubmissionError
+from .errors import ErrorCode, SchemaVersionError, SubmissionError
 from .evaluation import (
     build_pairs,
     choose_threshold,
@@ -99,7 +103,9 @@ from .job_store import (
     RecoveryReport,
 )
 from .jobs import (
+    ATTEMPT_TERMINAL_STATUSES,
     AnalysisJob,
+    JobAttempt,
     JobError,
     JobErrorCode,
     JobOutcome,
@@ -108,6 +114,9 @@ from .jobs import (
     JobSpec,
     JobStatus,
     RejectedJob,
+    attempt_is_terminal,
+    job_is_terminal,
+    new_attempt,
     new_job,
 )
 from .lab2_experiments import SimilarityConfig, corpus_hash, pair_cache_key
@@ -131,6 +140,13 @@ from .manifest import (
     write_manifest,
 )
 from .models import Acceptance, AIDeclaration, Assignment, Submission
+from .observability import (
+    FORBIDDEN_LOG_KEYS,
+    LOG_FIELDS,
+    JobLogger,
+    JobLogRecord,
+    configure_logging,
+)
 from .parser import decode_json, parse_assignment, parse_submission
 from .registry import AnalyzerRegistry
 from .repository import (
@@ -138,6 +154,11 @@ from .repository import (
     SubmissionRepository,
 )
 from .retrieval import eligible, top_k
+from .retry import (
+    ErrorClass,
+    RetryPolicy,
+    classify_error,
+)
 from .service import SubmissionService
 from .similarity import compare_pair, jaccard
 from .sources import (
@@ -160,6 +181,7 @@ __all__ = [
     "AnalysisMode",
     "AnalysisReport",
     "AnalysisService",
+    "ATTEMPT_TERMINAL_STATUSES",
     "Analyzer",
     "AnalyzerRegistry",
     "Application",
@@ -184,7 +206,22 @@ __all__ = [
     "InputPreparer",
     "IdempotencyConflict",
     "IdempotencyPayload",
+    "InputTooLong",
+    "InvalidEvidence",
     "InvalidModelResponse",
+    "JobAttempt",
+    "JobLogRecord",
+    "JobLogger",
+    "RetryPolicy",
+    "ErrorClass",
+    "SchemaVersionError",
+    "FORBIDDEN_LOG_KEYS",
+    "LOG_FIELDS",
+    "classify_error",
+    "attempt_is_terminal",
+    "job_is_terminal",
+    "new_attempt",
+    "configure_logging",
     "JSONLSource",
     "JobError",
     "JobErrorCode",
@@ -224,6 +261,8 @@ __all__ = [
     "build_manifest",
     "build_registry",
     "build_registry_with_limits",
+    "CRITERION_STATUSES",
+    "CriterionVerdict",
     "canonical_json",
     "code_hash",
     "decode_json",

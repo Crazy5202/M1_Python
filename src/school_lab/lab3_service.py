@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import uuid4
 
 from .analysis import AnalysisContext, AnalysisReport
 from .config import Settings
@@ -83,6 +84,8 @@ class AnalysisLaunch:
             "analyzer_id": self.job.analyzer_id,
             "status": self.job.status.value,
             "attempt_no": self.job.attempt_no,
+            "attempt_id": self.job.attempt_id,
+            "correlation_id": self.job.correlation_id,
             "replayed": self.replayed,
         }
 
@@ -176,6 +179,7 @@ class Lab3Service:
         analyzer_id: str | None,
         idempotency_key: str | None,
         principal: Principal,
+        correlation_id: str | None = None,
     ) -> AnalysisLaunch:
         if principal.is_teacher:
             raise _forbidden("Преподаватель не запускает анализ чужой работы")
@@ -213,6 +217,7 @@ class Lab3Service:
                 context,
                 analyzer_id,
                 idempotency_key=idempotency_key.strip(),
+                correlation_id=correlation_id or str(uuid4()),
             )
         except JobQueueFull as exc:
             raise ApiError(429, "queue_full", "queue", exc.message) from exc
@@ -233,8 +238,26 @@ class Lab3Service:
             raise _not_found("job_id")
         self._visible_submission(job.submission_id, principal)
         payload = job.to_dict()
+        attempts = getattr(self.manager.store, "attempts", None)
+        payload["attempts"] = (
+            [attempt.to_dict() for attempt in attempts(job_id)] if callable(attempts) else []
+        )
         payload["events"] = list(self._events(job_id))
+        payload["review_required"] = self._review_required(job_id)
         return payload
+
+    def _review_required(self, job_id: str) -> bool:
+        """Есть ли у незавершённого задания диагностический отчёт."""
+        job = self.manager.store.find(job_id)
+        if job is None or job.attempt_id is None:
+            return False
+        if job.status is JobStatus.SUCCEEDED:
+            return False
+        method = getattr(self.manager.store, "report_for_attempt", None)
+        if not callable(method):
+            return False
+        report = method(job.attempt_id)
+        return bool(report is not None and report.review_required)
 
     def report_view(
         self,
@@ -283,6 +306,8 @@ class Lab3Service:
         payload.update(
             {
                 "attempt_no": mapping.get("attempt_no"),
+                "is_canonical": bool(mapping.get("is_canonical", False)),
+                "processing_error": (report.provenance or {}).get("processing_error"),
                 "job_status": mapping.get("status"),
                 "model_version": mapping.get("model_version")
                 or self.provenance.get("model_version"),
@@ -295,6 +320,13 @@ class Lab3Service:
             }
         )
         return payload
+
+    def stats(self) -> dict[str, object]:
+        """Сводка: задания по статусам, время обработки, число повторов."""
+        summary = getattr(self.manager.store, "summary", None)
+        if callable(summary):
+            return dict(summary())
+        return {}
 
     def _events(self, job_id: str) -> tuple[object, ...]:
         events_method = getattr(self.manager.store, "events", None)
@@ -316,7 +348,8 @@ class Lab3Service:
             JobStatus.TIMED_OUT,
             JobStatus.CANCELLED,
             JobStatus.INTERRUPTED,
-        ):
+            JobStatus.REJECTED,
+        ) and job.retry_after_s is None:
             raise ApiError(
                 409,
                 "job_not_cancellable",

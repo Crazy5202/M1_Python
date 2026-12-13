@@ -4,3 +4,4 @@
 Never run other `git` commands directly or indirectly through scripts.
 - Do not interact with `.env` or `.secrets`. If there's an advice about them or a need to change them, tell user.
 - Ignore cached files. Do not treat information from them as significant.
+- Write back "DONE!" after compacting the context.

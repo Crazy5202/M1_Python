@@ -7,7 +7,12 @@ import json
 import sqlite3
 
 import pytest
-from lab3b_helpers import await_status, make_runtime_with_config, one_submission_raw
+from lab3b_helpers import (
+    await_status,
+    make_runtime_with_config,
+    one_submission_raw,
+    submission_variant,
+)
 
 from school_lab.analysis import AnalysisContext
 from school_lab.executor import ExecutionConfig
@@ -48,8 +53,20 @@ def _runtime(tmp_path, **kwargs):  # type: ignore[no-untyped-def]
     )
 
 
-def _submission():  # type: ignore[no-untyped-def]
-    return parse_submission(one_submission_raw())
+def _submission(index: int = 0):  # type: ignore[no-untyped-def]
+    if index == 0:
+        return parse_submission(one_submission_raw())
+    return parse_submission(submission_variant(index))
+
+
+def _two_lines(runtime, submission):  # type: ignore[no-untyped-def]
+    """Две независимые линии анализа: второй job требует своей сдачи."""
+    context = AnalysisContext(assignment=runtime.service.assignments[submission.assignment_id])
+    other = _submission(1)
+    runtime.repository.add(other)
+    first = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="a-1")
+    second = runtime.manager.submit_idempotent(other, context, "ok", idempotency_key="b-1")
+    return first, second
 
 
 def test_schema_is_created_and_idempotent(tmp_path) -> None:
@@ -150,7 +167,8 @@ def test_finish_writes_report_and_status_together(tmp_path) -> None:
     store.close()
 
 
-def test_finish_rollback_leaves_job_running(tmp_path, monkeypatch) -> None:
+def test_finish_failure_keeps_running_and_recovery_confirms(tmp_path, monkeypatch) -> None:
+    """Двухфазная запись: сбой подтверждения не теряет сохранённый отчёт."""
     from school_lab.analysis import Evidence, Finding, make_report
 
     runtime = _runtime(tmp_path)
@@ -178,24 +196,19 @@ def test_finish_rollback_leaves_job_running(tmp_path, monkeypatch) -> None:
     def broken(*_args, **_kwargs):  # type: ignore[no-untyped-def]
         raise sqlite3.OperationalError("имитация сбоя записи")
 
-    monkeypatch.setattr("school_lab.sqlite_store._reason", broken)
+    monkeypatch.setattr(SqliteJobStore, "_append_event", broken)
     with pytest.raises(sqlite3.OperationalError, match="имитация"):
         store.finish(outcome.job.job_id, JobStatus.SUCCEEDED, report=report)
     monkeypatch.undo()
 
-    admin = sqlite3.connect(str(runtime.database.path))
-    try:
-        status = admin.execute(
-            "SELECT status FROM jobs WHERE job_id = ?", (outcome.job.job_id,)
-        ).fetchone()[0]
-        reports = admin.execute(
-            "SELECT COUNT(*) FROM reports WHERE job_id = ?", (outcome.job.job_id,)
-        ).fetchone()[0]
-    finally:
-        admin.close()
+    # Остановка «после сохранения до подтверждения». Восстановление не
+    # запускает анализатор повторно: отчёт уже есть, попытка подтверждается.
+    assert store.get(outcome.job.job_id).status is JobStatus.RUNNING
+    recovery = store.recover()
 
-    assert status == "running"
-    assert reports == 0
+    assert recovery.confirmed == (outcome.job.job_id,)
+    assert store.get(outcome.job.job_id).status is JobStatus.SUCCEEDED
+    assert store.report(outcome.job.job_id) == report
     store.close()
 
 
@@ -204,9 +217,8 @@ def test_recover_interrupts_running_and_keeps_queued(tmp_path) -> None:
     submission = _submission()
     runtime.repository.add(submission)
     store = runtime.store
-    context = AnalysisContext(assignment=runtime.service.assignments[submission.assignment_id])
-    first = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="r-1")
-    second = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="r-2")
+    AnalysisContext(assignment=runtime.service.assignments[submission.assignment_id])
+    first, second = _two_lines(runtime, submission)
     store.claim(first.job.job_id)
 
     recovery = store.recover()
@@ -223,9 +235,8 @@ def test_recover_cancels_requested_jobs(tmp_path) -> None:
     submission = _submission()
     runtime.repository.add(submission)
     store = runtime.store
-    context = AnalysisContext(assignment=runtime.service.assignments[submission.assignment_id])
-    queued = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="c-1")
-    running = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="c-2")
+    AnalysisContext(assignment=runtime.service.assignments[submission.assignment_id])
+    queued, running = _two_lines(runtime, submission)
     store.claim(running.job.job_id)
     store.request_cancel(queued.job.job_id)
     store.request_cancel(running.job.job_id)
@@ -324,13 +335,16 @@ def test_runner_recovers_and_finishes_queued_after_restart(tmp_path) -> None:
     runtime.store.close()
 
     database = SqliteDatabase(tmp_path / "app.db")
+    other = _submission(1)
+    store_repo = SqliteSubmissionRepository(database)
+    store_repo.add(other)
     store = SqliteJobStore(database)
     manager = JobManager(
         config=ExecutionConfig(concurrency_limit=1, queue_limit=4),
         registry=_registry(),
         store=store,
     )
-    second = manager.submit_idempotent(submission, context, "ok", idempotency_key="rs-2")
+    second = manager.submit_idempotent(other, context, "ok", idempotency_key="rs-2")
 
     async def scenario() -> None:
         task = asyncio.create_task(manager.run_forever())

@@ -27,14 +27,22 @@ def _context(assignment) -> AnalysisContext:
     return AnalysisContext(assignment=assignment)
 
 
+def _variants(submission, count: int):  # type: ignore[no-untyped-def]
+    """Разные сдачи: в ЛР 4 одна линия анализа — одно задание."""
+    return [
+        replace(submission, submission_id=f"{submission.submission_id}-{index}")
+        for index in range(count)
+    ]
+
+
 def test_concurrency_limit_is_enforced(submission, assignment) -> None:
     probe = Probe()
     analyzer = SlowAnalyzer(delay=0.05, probe=probe)
     config = ExecutionConfig(concurrency_limit=2, queue_limit=16, timeout_s=10)
     manager = _manager(config, analyzer)
 
-    for _ in range(6):
-        manager.submit(submission, _context(assignment), "slow")
+    for item in _variants(submission, 6):
+        manager.submit(item, _context(assignment), "slow")
 
     outcomes = asyncio.run(manager.run_pending())
     manager.shutdown()
@@ -50,11 +58,12 @@ def test_queue_limit_rejects_explicitly(submission, assignment) -> None:
     config = ExecutionConfig(concurrency_limit=1, queue_limit=2, timeout_s=5)
     manager = _manager(config, analyzer)
 
-    manager.submit(submission, _context(assignment), "slow")
-    manager.submit(submission, _context(assignment), "slow")
+    first, second, third = _variants(submission, 3)
+    manager.submit(first, _context(assignment), "slow")
+    manager.submit(second, _context(assignment), "slow")
 
     with pytest.raises(JobQueueFull) as error:
-        manager.submit(submission, _context(assignment), "slow")
+        manager.submit(third, _context(assignment), "slow")
 
     assert error.value.code is JobErrorCode.QUEUE_FULL
     assert len(manager.rejected()) == 1
@@ -84,8 +93,11 @@ def test_submit_many_stops_on_queue_full_with_fail_fast(submission, assignment) 
     config = ExecutionConfig(concurrency_limit=1, queue_limit=1, timeout_s=5, fail_fast=True)
     manager = _manager(config, analyzer)
 
+    first, second = _variants(submission, 2)
     with pytest.raises(JobQueueFull):
-        manager.submit_many([(submission, _context(assignment))], ["slow", "slow"])
+        manager.submit_many(
+            [(first, _context(assignment)), (second, _context(assignment))], ["slow"]
+        )
 
     assert manager.pending_count == 1
 
@@ -95,7 +107,10 @@ def test_submit_many_collects_until_limit_without_fail_fast(submission, assignme
     config = ExecutionConfig(concurrency_limit=1, queue_limit=2, timeout_s=5)
     manager = _manager(config, analyzer)
 
-    created = manager.submit_many([(submission, _context(assignment))], ["slow", "slow", "slow"])
+    variants = _variants(submission, 3)
+    created = manager.submit_many(
+        [(item, _context(assignment)) for item in variants], ["slow"]
+    )
 
     assert len(created) == 2
     assert manager.counts()["rejected"] == 1
@@ -106,14 +121,13 @@ def test_batch_configuration_is_fixed_on_jobs(submission, assignment) -> None:
     config = ExecutionConfig(concurrency_limit=1, queue_limit=8, timeout_s=5, batch_size=2)
     manager = _manager(config, analyzer)
 
-    manager.submit_many([(submission, _context(assignment))], ["slow", "slow", "slow"])
+    variants = _variants(submission, 3)
+    manager.submit_many([(item, _context(assignment)) for item in variants], ["slow"])
     jobs = manager.snapshot()
 
     assert [job.batch_size for job in jobs] == [2, 2, 2]
     assert [job.batch_id for job in jobs] == [
-        f"{submission.submission_id}:batch-0",
-        f"{submission.submission_id}:batch-0",
-        f"{submission.submission_id}:batch-1",
+        f"{variant.submission_id}:batch-0" for variant in variants
     ]
 
 
@@ -145,9 +159,10 @@ def test_counts_include_rejected_and_statuses(submission, assignment) -> None:
     analyzer = SlowAnalyzer(delay=0.0)
     config = ExecutionConfig(concurrency_limit=1, queue_limit=1, timeout_s=5)
     manager = _manager(config, analyzer)
-    manager.submit(submission, _context(assignment), "slow")
+    first, second = _variants(submission, 2)
+    manager.submit(first, _context(assignment), "slow")
     with pytest.raises(JobQueueFull):
-        manager.submit(submission, _context(assignment), "slow")
+        manager.submit(second, _context(assignment), "slow")
 
     counts = manager.counts()
 
@@ -163,8 +178,8 @@ def test_run_stream_handles_corpus_larger_than_queue(submission, assignment) -> 
     context = _context(assignment)
 
     async def items():
-        for _ in range(10):
-            yield submission, context, "slow"
+        for item in _variants(submission, 10):
+            yield item, context, "slow"
 
     outcomes = asyncio.run(manager.run_stream(items()))
     manager.shutdown()
@@ -185,9 +200,9 @@ def test_run_stream_stops_source_at_window_bound(submission, assignment) -> None
 
     async def items():
         nonlocal pulled
-        for _ in range(20):
+        for item in _variants(submission, 20):
             pulled += 1
-            yield submission, context, "slow"
+            yield item, context, "slow"
 
     asyncio.run(manager.run_stream(items()))
     manager.shutdown()
@@ -206,9 +221,9 @@ def test_run_stream_fail_fast_stops_source(submission, assignment) -> None:
 
     async def items():
         nonlocal pulled
-        for _ in range(10):
+        for item in _variants(submission, 10):
             pulled += 1
-            yield submission, context, "flaky"
+            yield item, context, "flaky"
 
     with pytest.raises(RuntimeError, match="управляемый сбой"):
         asyncio.run(manager.run_stream(items()))
@@ -233,8 +248,9 @@ def test_run_stream_source_error_cancels_active_jobs(submission, assignment) -> 
     context = _context(assignment)
 
     async def items():
-        yield submission, context, "slow"
-        yield submission, context, "slow"
+        first, second = _variants(submission, 2)
+        yield first, context, "slow"
+        yield second, context, "slow"
         raise RuntimeError("битая запись")
 
     with pytest.raises(RuntimeError, match="битая запись"):

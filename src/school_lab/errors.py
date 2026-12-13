@@ -25,3 +25,10 @@ class SubmissionError(Exception):
             "field": self.field,
             "message": self.message,
         }
+
+
+class SchemaVersionError(RuntimeError):
+    """Файл БД создан другой, несовместимой версией схемы."""
+
+
+__all__ = ["ErrorCode", "SchemaVersionError", "SubmissionError"]

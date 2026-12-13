@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 import pytest
-from lab3b_helpers import make_runtime_with_config, one_submission_raw
+from lab3b_helpers import make_runtime_with_config, one_submission_raw, submission_variant
 
 from school_lab.analysis import AnalysisContext, Evidence, Finding, make_report
 from school_lab.executor import ExecutionConfig
@@ -105,7 +105,8 @@ def test_same_key_different_payload_conflicts(tmp_path, field) -> None:
     runtime.store.close()
 
 
-def test_new_key_after_failure_creates_second_attempt(tmp_path) -> None:
+def test_new_key_after_failure_adds_attempt_to_same_job(tmp_path) -> None:
+    """Новый ключ после сбоя — новая попытка того же job (линия анализа одна)."""
     runtime, submission, context = _setup(tmp_path)
     first = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="k-1")
     runtime.store.claim(first.job.job_id)
@@ -118,15 +119,24 @@ def test_new_key_after_failure_creates_second_attempt(tmp_path) -> None:
 
     second = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="k-2")
 
-    assert second.job.job_id != first.job.job_id
+    assert second.job.job_id == first.job.job_id
     assert second.job.attempt_no == 2
-    attempts = [
-        job.attempt_no for job in runtime.store.jobs_for_submission(submission.submission_id)
-    ]
-    assert attempts == [1, 2]
+    assert [attempt.attempt_no for attempt in runtime.store.attempts(first.job.job_id)] == [1, 2]
     statuses = {job.job_id: job.status for job in runtime.store.snapshot()}
-    assert statuses[first.job.job_id] is JobStatus.FAILED
-    assert statuses[second.job.job_id] is JobStatus.QUEUED
+    assert statuses == {first.job.job_id: JobStatus.QUEUED}
+    runtime.store.close()
+
+
+def test_different_submission_is_new_job(tmp_path) -> None:
+    runtime, submission, context = _setup(tmp_path)
+    other = parse_submission(submission_variant(1))
+    runtime.repository.add(other)
+    first = runtime.manager.submit_idempotent(submission, context, "ok", idempotency_key="line-1")
+    second = runtime.manager.submit_idempotent(other, context, "ok", idempotency_key="line-2")
+
+    assert second.job.job_id != first.job.job_id
+    assert second.job.attempt_no == 1
+    assert _count(runtime, "jobs") == 2
     runtime.store.close()
 
 

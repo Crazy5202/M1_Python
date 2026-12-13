@@ -23,6 +23,15 @@ def _context(assignment) -> AnalysisContext:
     return AnalysisContext(assignment=assignment)
 
 
+def _variants(submission, count: int):  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    return [
+        replace(submission, submission_id=f"{submission.submission_id}-{index}")
+        for index in range(count)
+    ]
+
+
 def test_timeout_marks_job_timed_out(submission, assignment) -> None:
     release = threading.Event()
     analyzer = SlowAnalyzer(delay=1.0, hang_event=release)
@@ -132,8 +141,8 @@ def test_shutdown_leaves_no_running_jobs(submission, assignment) -> None:
     config = ExecutionConfig(concurrency_limit=2, queue_limit=8, timeout_s=5)
     manager = _manager(config, analyzer)
 
-    for _ in range(4):
-        manager.submit(submission, _context(assignment), "slow")
+    for item in _variants(submission, 4):
+        manager.submit(item, _context(assignment), "slow")
 
     asyncio.run(manager.run_pending())
     manager.shutdown()
@@ -147,10 +156,11 @@ def test_shutdown_cancels_pending_jobs(submission, assignment) -> None:
     analyzer = SlowAnalyzer(delay=0.0)
     config = ExecutionConfig(concurrency_limit=1, queue_limit=4, timeout_s=5)
     manager = _manager(config, analyzer)
-    first = manager.submit(submission, _context(assignment), "slow")
-    second = manager.submit(submission, _context(assignment), "slow")
+    first, second = _variants(submission, 2)
+    manager.submit(first, _context(assignment), "slow")
+    manager.submit(second, _context(assignment), "slow")
 
     manager.shutdown()
 
-    assert manager.job(first.job_id).status is JobStatus.CANCELLED
-    assert manager.job(second.job_id).status is JobStatus.CANCELLED
+    statuses = [job.status for job in manager.snapshot()]
+    assert statuses == [JobStatus.CANCELLED, JobStatus.CANCELLED]

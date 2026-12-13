@@ -12,7 +12,7 @@ from .ai import BatchConfig, LimitedModelAdapter, LocalModelStub
 from .analysis import AnalysisContext, AnalysisFailure, report_to_dict
 from .application import DEFAULT_ANALYZERS, Application, build_application
 from .config import AnalysisMode, Settings
-from .errors import SubmissionError
+from .errors import SchemaVersionError, SubmissionError
 from .executor import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_CONCURRENCY,
@@ -26,7 +26,15 @@ from .jobs import JobError, JobStatus
 from .lab2_cli import register_subcommands
 from .manifest import build_manifest, write_manifest
 from .models import Assignment, Submission
+from .observability import configure_logging
 from .parser import decode_json, parse_submission
+from .retry import (
+    DEFAULT_BACKOFF_FACTOR,
+    DEFAULT_BASE_DELAY_S,
+    DEFAULT_JITTER_RATIO,
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_MAX_DELAY_S,
+)
 from .sources import JSONLSource
 
 
@@ -86,6 +94,9 @@ def _analyze(args: argparse.Namespace) -> int:
     )
     application = build_application(adapter)
 
+    if args.log_file:
+        configure_logging(log_file=args.log_file)
+
     config = ExecutionConfig(
         executor=args.executor,
         concurrency_limit=args.concurrency,
@@ -94,9 +105,21 @@ def _analyze(args: argparse.Namespace) -> int:
         batch_size=args.batch_size,
         model_concurrency_limit=args.model_concurrency,
         fail_fast=args.fail_fast,
+        max_attempts=args.max_attempts,
+        backoff_base_s=args.backoff_base,
+        backoff_factor=args.backoff_factor,
+        backoff_max_s=args.backoff_max,
+        jitter_ratio=args.jitter,
+        retry_seed=args.retry_seed,
+        retry_job_timeout=args.retry_job_timeout,
+        retry_internal_error=args.retry_internal_error,
     )
 
-    manager = JobManager(config=config, registry=application.registry)
+    manager = JobManager(
+        config=config,
+        registry=application.registry,
+        correlation_id=args.correlation_id,
+    )
     jobs = _iter_jobs(
         Path(args.source),
         application,
@@ -158,8 +181,14 @@ async def _analyze_jobs(
             {
                 "reports": reports,
                 "jobs": [outcome.job.to_dict() for outcome in outcomes],
+                "attempts": [
+                    attempt.to_dict()
+                    for outcome in outcomes
+                    for attempt in outcome.attempts
+                ],
                 "rejected": rejected,
                 "counts": manager.counts(),
+                "summary": manager.summary(),
                 "execution_config": manager.config.to_dict(),
                 "execution_config_hash": manager.config.config_hash(),
                 "max_in_flight": manager.max_in_flight,
@@ -176,7 +205,10 @@ def _init_db(args: argparse.Namespace) -> int:
     """Создать схему и загрузить сдачи/задания в SQLite (идемпотентно)."""
     from .sqlite_store import SqliteDatabase, SqliteSubmissionRepository
 
-    database = SqliteDatabase(args.db)
+    db_path = Path(args.db)
+    if args.reset and db_path.exists():
+        db_path.unlink()
+    database = SqliteDatabase(db_path)
     repository = SqliteSubmissionRepository(database)
     accepted = duplicates = 0
     for assignment in _load_assignments(Path(args.assignments)):
@@ -215,6 +247,23 @@ def _load_submissions(path: Path) -> list[Submission]:
             continue
         result.append(parse_submission(decode_json(line)))
     return result
+
+
+def _summary(args: argparse.Namespace) -> int:
+    """Сводка по заданиям: статусы, время обработки, число повторов."""
+    from .sqlite_store import SqliteDatabase, SqliteJobStore
+
+    database = SqliteDatabase(args.db)
+    store = SqliteJobStore(database)
+    try:
+        summary = store.summary()
+    finally:
+        store.close()
+    correlation_id = args.correlation_id
+    if correlation_id:
+        summary["correlation_id"] = correlation_id
+    _print_json(summary)
+    return 0
 
 
 def _add_user(args: argparse.Namespace) -> int:
@@ -397,6 +446,62 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Добавить к отчётам сводку заданий и параметров исполнения",
     )
+    analyze_parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=DEFAULT_MAX_ATTEMPTS,
+        help="Максимальное число попыток для временных ошибок",
+    )
+    analyze_parser.add_argument(
+        "--backoff-base",
+        type=float,
+        default=DEFAULT_BASE_DELAY_S,
+        help="Базовая задержка перед повтором, секунды",
+    )
+    analyze_parser.add_argument(
+        "--backoff-factor",
+        type=float,
+        default=DEFAULT_BACKOFF_FACTOR,
+        help="Множитель экспоненциального backoff",
+    )
+    analyze_parser.add_argument(
+        "--backoff-max",
+        type=float,
+        default=DEFAULT_MAX_DELAY_S,
+        help="Максимальная задержка перед повтором, секунды",
+    )
+    analyze_parser.add_argument(
+        "--jitter",
+        type=float,
+        default=DEFAULT_JITTER_RATIO,
+        help="Доля jitter в задержке (0 — без jitter)",
+    )
+    analyze_parser.add_argument(
+        "--retry-seed",
+        type=int,
+        default=None,
+        help="Зерно генератора jitter для воспроизводимых прогонов",
+    )
+    analyze_parser.add_argument(
+        "--retry-job-timeout",
+        action="store_true",
+        help="Повторять задания, завершившиеся тайм-аутом",
+    )
+    analyze_parser.add_argument(
+        "--retry-internal-error",
+        action="store_true",
+        help="Повторять задания с внутренней ошибкой",
+    )
+    analyze_parser.add_argument(
+        "--correlation-id",
+        default=None,
+        help="Идентификатор корреляции для структурированных журналов",
+    )
+    analyze_parser.add_argument(
+        "--log-file",
+        default=None,
+        help="Путь к JSON-журналу заданий",
+    )
     analyze_parser.set_defaults(handler=_analyze)
 
     register_subcommands(subparsers)
@@ -412,7 +517,20 @@ def build_parser() -> argparse.ArgumentParser:
     init_db_parser.add_argument(
         "--assignments", default="data/assignments.json", help="JSON с заданиями"
     )
+    init_db_parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Удалить существующий файл БД перед созданием схемы v2",
+    )
     init_db_parser.set_defaults(handler=_init_db)
+
+    summary_parser = subparsers.add_parser(
+        "summary",
+        help="Показать сводку по заданиям из SQLite",
+    )
+    summary_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к файлу SQLite")
+    summary_parser.add_argument("--correlation-id", default=None)
+    summary_parser.set_defaults(handler=_summary)
 
     add_user_parser = subparsers.add_parser(
         "add-user",
@@ -488,6 +606,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "code": exc.code.value,
                     "field": "job",
                     "message": exc.message,
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    except SchemaVersionError as exc:
+        print(
+            json.dumps(
+                {
+                    "code": "schema_version",
+                    "field": "db",
+                    "message": str(exc),
                 },
                 ensure_ascii=False,
             ),

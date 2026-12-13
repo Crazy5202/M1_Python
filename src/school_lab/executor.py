@@ -11,6 +11,14 @@ from .analysis import AnalysisContext, AnalysisReport
 from .hashing import stable_hash
 from .models import Submission
 from .registry import AnalyzerRegistry
+from .retry import (
+    DEFAULT_BACKOFF_FACTOR,
+    DEFAULT_BASE_DELAY_S,
+    DEFAULT_JITTER_RATIO,
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_MAX_DELAY_S,
+    RetryPolicy,
+)
 from .worker import import_factory, run_analyzer, run_analyzer_in_worker
 
 ExecutorName = Literal["thread", "process"]
@@ -33,6 +41,15 @@ class ExecutionConfig:
     batch_size: int = DEFAULT_BATCH_SIZE
     model_concurrency_limit: int = DEFAULT_CONCURRENCY
     fail_fast: bool = False
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS
+    backoff_base_s: float = DEFAULT_BASE_DELAY_S
+    backoff_factor: float = DEFAULT_BACKOFF_FACTOR
+    backoff_max_s: float = DEFAULT_MAX_DELAY_S
+    jitter_ratio: float = DEFAULT_JITTER_RATIO
+    retry_seed: int | None = None
+    retry_job_timeout: bool = False
+    retry_internal_error: bool = False
+    retry_interrupted: bool = False
 
     def __post_init__(self) -> None:
         if self.executor not in ("thread", "process"):
@@ -47,6 +64,16 @@ class ExecutionConfig:
             raise ValueError("batch_size должен быть не меньше 1")
         if self.model_concurrency_limit < 1:
             raise ValueError("model_concurrency_limit должен быть не меньше 1")
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts должен быть не меньше 1")
+        if self.backoff_base_s < 0:
+            raise ValueError("backoff_base_s не может быть отрицательным")
+        if self.backoff_factor < 1:
+            raise ValueError("backoff_factor должен быть не меньше 1")
+        if self.backoff_max_s < 0:
+            raise ValueError("backoff_max_s не может быть отрицательным")
+        if not 0 <= self.jitter_ratio < 1:
+            raise ValueError("jitter_ratio должен быть в диапазоне [0, 1)")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -57,10 +84,38 @@ class ExecutionConfig:
             "batch_size": self.batch_size,
             "model_concurrency_limit": self.model_concurrency_limit,
             "fail_fast": self.fail_fast,
+            "max_attempts": self.max_attempts,
+            "backoff_base_s": self.backoff_base_s,
+            "backoff_factor": self.backoff_factor,
+            "backoff_max_s": self.backoff_max_s,
+            "jitter_ratio": self.jitter_ratio,
+            "retry_seed": self.retry_seed,
+            "retry_job_timeout": self.retry_job_timeout,
+            "retry_internal_error": self.retry_internal_error,
+            "retry_interrupted": self.retry_interrupted,
         }
 
     def config_hash(self) -> str:
         return stable_hash(self.to_dict())
+
+    def retry_policy(self) -> RetryPolicy:
+        """Политика повторов, выведенная из исполнительного конфига.
+
+        `retry_seed` делает jitter воспроизводимым в тестах и демонстрациях.
+        """
+        import random
+
+        return RetryPolicy(
+            max_attempts=self.max_attempts,
+            base_delay_s=self.backoff_base_s,
+            backoff_factor=self.backoff_factor,
+            max_delay_s=self.backoff_max_s,
+            jitter_ratio=self.jitter_ratio,
+            retry_job_timeout=self.retry_job_timeout,
+            retry_internal_error=self.retry_internal_error,
+            retry_interrupted=self.retry_interrupted,
+            rng=random.Random(self.retry_seed),
+        )
 
 
 @runtime_checkable

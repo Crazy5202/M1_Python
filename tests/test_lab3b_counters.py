@@ -14,6 +14,7 @@ from lab3b_helpers import (
     await_status,
     make_runtime_with_config,
     one_submission_raw,
+    submission_variant,
 )
 
 from school_lab.executor import ExecutionConfig
@@ -27,6 +28,16 @@ def _submission(student_id: str | None = None):  # type: ignore[no-untyped-def]
     if student_id is not None:
         raw["student_id"] = student_id
     return parse_submission(raw)
+
+
+def _submit_variant(runtime, index: int, analyzer: str, key: str):  # type: ignore[no-untyped-def]
+    """Новая линия анализа: своя сдача и свой job."""
+    submission = parse_submission(submission_variant(index))
+    runtime.repository.add(submission)
+    context = runtime.service._context(runtime.service.assignments[submission.assignment_id])
+    return runtime.manager.submit_idempotent(
+        submission, context, analyzer, idempotency_key=key
+    ).job
 
 
 def _registry(*analyzers) -> AnalyzerRegistry:  # type: ignore[no-untyped-def]
@@ -46,14 +57,9 @@ def test_twenty_jobs_respect_concurrency_limit(tmp_path) -> None:
     )
     submission = _submission()
     runtime.repository.add(submission)
-    context = runtime.service._context(runtime.service.assignments[submission.assignment_id])
+    runtime.service._context(runtime.service.assignments[submission.assignment_id])
 
-    jobs = [
-        runtime.manager.submit_idempotent(
-            submission, context, "gate", idempotency_key=f"twenty-{index}"
-        ).job
-        for index in range(20)
-    ]
+    jobs = [_submit_variant(runtime, index, "gate", f"twenty-{index}") for index in range(20)]
 
     async def scenario() -> None:
         runner = asyncio.create_task(runtime.manager.run_forever())
@@ -89,21 +95,20 @@ def test_queue_limit_rejects_with_429_and_keeps_submission(tmp_path) -> None:
     principal = Principal(user_id="u1", role="student", student_id=submission.student_id)
     runtime.repository.add(submission)
 
-    runtime.service.start_analysis(
-        submission.submission_id,
-        analyzer_id="gate",
-        idempotency_key="overflow-1",
-        principal=principal,
-    )
-    runtime.service.start_analysis(
-        submission.submission_id,
-        analyzer_id="gate",
-        idempotency_key="overflow-2",
-        principal=principal,
-    )
+    for index, key in enumerate(("overflow-1", "overflow-2")):
+        variant = parse_submission(submission_variant(index))
+        runtime.repository.add(variant)
+        runtime.service.start_analysis(
+            variant.submission_id,
+            analyzer_id="gate",
+            idempotency_key=key,
+            principal=principal,
+        )
+    third = parse_submission(submission_variant(2))
+    runtime.repository.add(third)
     with pytest.raises(ApiError) as error:
         runtime.service.start_analysis(
-            submission.submission_id,
+            third.submission_id,
             analyzer_id="gate",
             idempotency_key="overflow-3",
             principal=principal,
@@ -111,7 +116,7 @@ def test_queue_limit_rejects_with_429_and_keeps_submission(tmp_path) -> None:
 
     assert error.value.status == 429
     assert error.value.code == "queue_full"
-    assert runtime.repository.get(submission.submission_id) == submission
+    assert runtime.repository.get(third.submission_id) == third
     assert runtime.store.counts()["queued"] == 2
     runtime.store.close()
 
@@ -225,6 +230,8 @@ def test_cancel_queued_job_immediately(tmp_path) -> None:
     submission = _submission()
     runtime.repository.add(submission)
     principal = _student_principal(submission)
+    other = parse_submission(submission_variant(1))
+    runtime.repository.add(other)
     first = runtime.service.start_analysis(
         submission.submission_id,
         analyzer_id="blocking",
@@ -232,7 +239,7 @@ def test_cancel_queued_job_immediately(tmp_path) -> None:
         principal=principal,
     )
     second = runtime.service.start_analysis(
-        submission.submission_id,
+        other.submission_id,
         analyzer_id="blocking",
         idempotency_key="queued-2",
         principal=principal,
@@ -289,13 +296,7 @@ def test_no_jobs_left_in_flight_after_runner_stop(tmp_path) -> None:
     )
     submission = _submission()
     runtime.repository.add(submission)
-    context = runtime.service._context(runtime.service.assignments[submission.assignment_id])
-    jobs = [
-        runtime.manager.submit_idempotent(
-            submission, context, "gate", idempotency_key=f"stop-{index}"
-        ).job
-        for index in range(4)
-    ]
+    jobs = [_submit_variant(runtime, index, "gate", f"stop-{index}") for index in range(4)]
 
     async def scenario() -> None:
         runner = asyncio.create_task(runtime.manager.run_forever())
@@ -326,9 +327,9 @@ def test_cancel_all_pending_marks_queued(tmp_path) -> None:
     )
     submission = _submission()
     runtime.repository.add(submission)
-    context = runtime.service._context(runtime.service.assignments[submission.assignment_id])
-    runtime.manager.submit_idempotent(submission, context, "gate", idempotency_key="all-1")
-    runtime.manager.submit_idempotent(submission, context, "gate", idempotency_key="all-2")
+    runtime.service._context(runtime.service.assignments[submission.assignment_id])
+    _submit_variant(runtime, 1, "gate", "all-1")
+    _submit_variant(runtime, 2, "gate", "all-2")
 
     assert runtime.manager.cancel_pending() == 2
     assert runtime.store.counts()["queued"] == 0

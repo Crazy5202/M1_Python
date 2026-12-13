@@ -7,6 +7,7 @@
 * ``GET /jobs/{id}`` — состояние задания и журнал переходов;
 * ``GET /submissions/{id}/reports`` — все отчёты сдачи;
 * ``POST /jobs/{id}/cancel`` — отменить задание;
+* ``GET /stats`` — сводка по заданиям (только преподаватель);
 * ``GET /health`` — живость без авторизации.
 
 Недоступный объект неотличим от несуществующего: и то и другое — 404.
@@ -30,7 +31,12 @@ from .lab3_auth import Forbidden, Principal, TokenAuthenticator, Unauthenticated
 from .lab3_service import AnalysisLaunch, ApiError, Lab3Service
 from .models import Assignment
 from .registry import AnalyzerRegistry
-from .sqlite_store import SqliteDatabase, SqliteJobStore, SqliteSubmissionRepository
+from .sqlite_store import (
+    SCHEMA_VERSION,
+    SqliteDatabase,
+    SqliteJobStore,
+    SqliteSubmissionRepository,
+)
 
 FORBIDDEN_RESPONSE_KEYS = frozenset({"token", "secret", "api_key", "password", "env"})
 
@@ -76,6 +82,8 @@ def build_runtime(
         registry=registry,
         store=store,
     )
+    if isinstance(store, SqliteJobStore):
+        store.recovery_policy = manager.policy
     service_settings = settings or Settings()
     service = Lab3Service(
         repository=repository,
@@ -147,7 +155,14 @@ def create_app(runtime: Lab3Runtime) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, object]:
-        return {"status": "ok", "schema_version": 1}
+        return {"status": "ok", "schema_version": SCHEMA_VERSION}
+
+    @app.get("/stats")
+    async def stats(request: Request) -> dict[str, object]:
+        principal = _principal(runtime, request)
+        if not principal.is_teacher:
+            raise ApiError(403, "forbidden", "access", "Сводка доступна преподавателю")
+        return runtime.service.stats()
 
     @app.post("/submissions")
     async def post_submission(request: Request) -> JSONResponse:
@@ -179,6 +194,7 @@ def create_app(runtime: Lab3Runtime) -> FastAPI:
             analyzer_id=analyzer_id,
             idempotency_key=key,
             principal=principal,
+            correlation_id=request.headers.get("x-correlation-id"),
         )
         return JSONResponse(launch.to_dict(), status_code=launch.status)
 

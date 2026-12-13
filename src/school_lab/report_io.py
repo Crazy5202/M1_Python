@@ -69,6 +69,9 @@ def report_from_dict(raw: Mapping[str, object]) -> AnalysisReport:
     review_required = raw.get("review_required", False)
     if type(review_required) is not bool:
         raise ValueError("review_required должен быть bool")
+    provenance = raw.get("provenance")
+    if provenance is not None and not isinstance(provenance, Mapping):
+        raise ValueError("provenance должен быть объектом")
     return AnalysisReport(
         report_id=_require_str(raw.get("report_id"), "report_id"),
         submission_id=_require_str(raw.get("submission_id"), "submission_id"),
@@ -81,4 +84,5 @@ def report_from_dict(raw: Mapping[str, object]) -> AnalysisReport:
         ),
         created_at=_require_str(raw.get("created_at"), "created_at"),
         review_required=review_required,
+        provenance=dict(provenance) if provenance is not None else None,
     )

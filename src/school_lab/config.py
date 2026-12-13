@@ -11,12 +11,24 @@ class AnalysisMode(StrEnum):
     LLM = "llm"
 
 
+DEFAULT_INPUT_MAX_CHARS = 20_000
+DEFAULT_ARTIFACT_MAX_AGE_DAYS = 180
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     mode: AnalysisMode = AnalysisMode.ML
     processing_version: str = "lab1-v1"
     feature_schema_version: str = "features-1"
     prompt_version: str = "prompt-1"
+    input_max_chars: int = DEFAULT_INPUT_MAX_CHARS
+    artifact_max_age_days: int = DEFAULT_ARTIFACT_MAX_AGE_DAYS
+
+    def __post_init__(self) -> None:
+        if self.input_max_chars < 1:
+            raise ValueError("input_max_chars должен быть положительным")
+        if self.artifact_max_age_days < 1:
+            raise ValueError("artifact_max_age_days должен быть положительным")
 
     def config_version(self) -> str:
         """Версия конфигурации анализа: схема признаков для ML, промпт для LLM."""
@@ -66,4 +78,21 @@ class Settings:
             processing_version=processing_version,
             feature_schema_version=feature_schema_version,
             prompt_version=prompt_version,
+            input_max_chars=_env_int(values, "SCHOOL_LAB_INPUT_MAX_CHARS", DEFAULT_INPUT_MAX_CHARS),
+            artifact_max_age_days=_env_int(
+                values, "SCHOOL_LAB_ARTIFACT_MAX_AGE_DAYS", DEFAULT_ARTIFACT_MAX_AGE_DAYS
+            ),
         )
+
+
+def _env_int(values: Mapping[str, str], name: str, default: int) -> int:
+    raw = values.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        parsed = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} должен быть целым числом") from exc
+    if parsed < 1:
+        raise ValueError(f"{name} должен быть положительным")
+    return parsed

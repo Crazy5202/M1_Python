@@ -9,9 +9,17 @@
   - [Архитектура](#архитектура)
   - [Доменная модель и приём сдач](#доменная-модель-и-приём-сдач)
   - [Анализаторы](#анализаторы)
+    - [AI/MLOps-проверки](#aimlops-проверки)
   - [Сравнение работ](#сравнение-работ)
   - [Задания и исполнение](#задания-и-исполнение)
-  - [Хранение и восстановление](#хранение-и-восстановление)
+  - [Отказы, повторы и восстановление](#отказы-повторы-и-восстановление)
+    - [Классификация ошибок](#классификация-ошибок)
+    - [Backoff, jitter и управляемая генерация](#backoff-jitter-и-управляемая-генерация)
+    - [Двухфазная запись результата](#двухфазная-запись-результата)
+    - [Канонический отчёт](#канонический-отчёт)
+    - [Восстановление после остановки](#восстановление-после-остановки)
+    - [Журналы и сводка](#журналы-и-сводка)
+  - [Хранение](#хранение)
   - [HTTP API](#http-api)
   - [CLI](#cli)
     - [Флаги `analyze`](#флаги-analyze)
@@ -158,6 +166,35 @@ class Analyzer(Protocol):
 `invalid_model_response`. Stub и реальный адаптер используют один и тот же
 `ModelAdapter.generate`, поэтому замена stub не меняет управление заданием.
 
+### AI/MLOps-проверки
+
+- **Слишком длинный вход.** `InputPreparer` получает `max_chars` из
+  `Settings.input_max_chars`; превышение поднимает `InputTooLong` →
+  `input_too_long` (permanent, без повторов).
+- **Невалидный JSON.** `parse_feedback` проверяет структуру ответа и
+  отклоняет неизвестные поля → `invalid_model_response`.
+- **Неверная ссылка evidence.** Диапазоны строк проверяются по исходному
+  `text`/`code` при разборе ответа (`InvalidEvidence` → `invalid_evidence`);
+  `satisfied` без evidence запрещён.
+- **Рубрика и prompt injection.** `PreparedInput.as_payload` передаёт
+  доверенную рубрику (`requirements`) и недоверенный текст (`untrusted`)
+  раздельно. `parse_feedback(raw, rubric=...)` отклоняет критерий, которого
+  нет в доверенной рубрике. Модель не может добавить критерий, изменить права
+  или выставить балл: `score` всегда `None`.
+- **Недостаток оснований.** Статусы критериев —
+  `satisfied / not_satisfied / insufficient_evidence`; при недостатке
+  оснований остаётся `insufficient_evidence` и `review_required=True`.
+- **Нет инструментов и секретов.** Анализатор не получает доступа к
+  исполнению кода сдачи или секретам: во входе модели только подготовленный
+  документ, в журналах и ответах — только allowlist полей.
+- **Fallback.** По решению этапа А fallback на локальный baseline не
+  включается: окончательный сбой оставляет job `failed`, а диагностический
+  отчёт (`processing_error`, `review_required=true`, реальный `analyzer_id`
+  попытки) делает ручной разбор видимым машинно.
+- **ML-артефакты.** `artifacts.py` проверяет несовместимую схему признаков
+  (`feature_schema_mismatch`) и устаревший артефакт (`stale_artifact`) —
+  обе ошибки постоянные.
+
 ## Сравнение работ
 
 Сравнение работает по отдельному корпусу с разметкой и не меняет корпус сдач,
@@ -204,9 +241,14 @@ uv run python scripts/build_lab2_corpus.py
 
 ## Задания и исполнение
 
-`AnalysisJob` (`jobs.py`) фиксирует `job_id`, `submission_id`,
-`submission_hash`, `analyzer_id`, `config_hash`, `status`, `attempt_no`,
-`idempotency_key`, временные метки, `batch_id`/`batch_size` и код ошибки.
+`AnalysisJob` (`jobs.py`) — устойчивая единица работы по линии анализа
+`(submission_id, analyzer_id, config_hash)`. Сам job хранит идентичность,
+`correlation_id`, `sequence`, `batch_id`/`batch_size` и проекцию последней
+попытки (`status`, `attempt_no`, `attempt_id`, `duration_ms`,
+`retry_after_s`, `error_code`). Попытки — отдельные неизменяемые записи
+`JobAttempt` со своим статусом, `not_before`, `retry_after_s`,
+`duration_ms` и кодом ошибки.
+
 `config_hash` — это `AnalysisContext.config_hash()`; хеш параметров исполнения
 хранится отдельно (`ExecutionConfig.config_hash()`).
 
@@ -223,12 +265,15 @@ queued ──claim──> running ──> succeeded
 ```
 
 Переходы проверяются `ensure_transition`, поэтому повторное завершение или
-возврат в `running` невозможны. `attempt_no` растёт при повторном запуске
-после терминальной ошибки — каждая попытка хранится отдельно.
+возврат в `running` невозможны. Терминальность попытки и задания разделена:
+`attempt_is_terminal(status)` и `job_is_terminal(job)`. Запланированный
+повтор возвращает задание в `queued`; история попыток при этом не меняется.
 
 Коды ошибок: `queue_full`, `job_timeout`, `cancelled`, `interrupted`,
 `model_timeout`, `model_unavailable`, `invalid_model_response`,
-`analysis_error`, `internal_error`.
+`invalid_evidence`, `input_too_long`, `invalid_source`,
+`feature_schema_mismatch`, `stale_artifact`, `analysis_error`,
+`internal_error`, `retry_exhausted`.
 
 Управление (`JobManager`):
 
@@ -258,28 +303,120 @@ queued ──claim──> running ──> succeeded
 (по строке `модуль:фабрика` либо через `build_registry`), поэтому
 monkeypatch основного процесса им не виден.
 
-## Хранение и восстановление
+## Отказы, повторы и восстановление
+
+### Классификация ошибок
+
+| Класс | Коды | Повтор |
+|---|---|---|
+| transient | `model_unavailable`, `model_timeout` | по умолчанию, до `max_attempts` |
+| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | только с `retry_job_timeout`, `retry_internal_error`, `retry_interrupted` |
+| permanent | `invalid_json`, `schema_error`, `invalid_model_response`, `invalid_evidence`, `input_too_long`, `invalid_source`, `feature_schema_mismatch`, `stale_artifact`, `analysis_error`, `queue_full`, `cancelled` | не повторяются никогда |
+
+Классификация и политика живут в `retry.py` (`classify_error`,
+`RetryPolicy`). Неизвестный код считается постоянным: повторять незнакомый
+сбой опаснее, чем остановиться и показать его человеку.
+
+### Backoff, jitter и управляемая генерация
+
+`RetryPolicy` задаёт `max_attempts`, `base_delay_s`, `backoff_factor`,
+`max_delay_s`, `jitter_ratio` и принимает внедряемые `rng` и `clock`.
+Задержка экспоненциальная (`base * factor ** (attempt-1)`, с потолком) плюс
+равномерный jitter; `rng` и `clock` позволяют тестам получить
+детерминированные задержки и не спать по-настоящему.
+
+Отложенная попытка хранится в `job_attempts.not_before` (а не в `sleep`),
+поэтому переживает рестарт процесса. `claim_next` и `take_due_pending`
+учитывают `not_before`, а `run_forever` ждёт до ближайшего срока с
+прерыванием по `wake()`.
+
+### Двухфазная запись результата
+
+Выполнение попытки разделено на шаги:
+
+1. `claim_attempt` → `running`;
+2. вызов анализатора, замер `duration_ms`;
+3. `save_report(..., canonical=True)` — только `INSERT`, без обновления;
+4. `confirm_attempt` → `succeeded`;
+5. при ошибке — `finish_attempt(...)` и диагностический отчёт
+   (`canonical=False`).
+
+Разрыв между шагами 3 и 4 моделирует остановку «после сохранения до
+подтверждения». `save_report` идемпотентен: повторный вызов возвращает уже
+сохранённый отчёт, а второй канонический отчёт для той же линии анализа
+отклоняется частичным уникальным индексом `reports_one_canonical`.
+
+### Канонический отчёт
+
+- один канонический отчёт на линию
+  `(submission_id, analyzer_id, config_hash)`;
+- отчёты неудачных попыток — диагностические: `is_canonical = 0`,
+  `review_required = True`, `finding.kind = processing_error`, код причины в
+  `provenance.processing_error`;
+- повторный анализ с новым `config_version` создаёт новую линию с новым
+  каноническим отчётом;
+- триггер `reports_no_update` запрещает перезапись содержимого отчёта.
+
+### Восстановление после остановки
+
+`recover()` (SQLite и in-memory) обрабатывает незавершённые попытки:
+
+1. `running` + канонический отчёт уже сохранён → `confirm_attempt` без
+   повторного запуска анализатора (`RecoveryReport.confirmed`);
+2. `running` без отчёта и без запроса отмены → `interrupted`; если политика
+   разрешает повтор `interrupted`, планируется новая попытка
+   (`RecoveryReport.retried`);
+3. активная попытка с запросом отмены → `cancelled`;
+4. `queued` подхватывает раннер.
+
+`FaultHook` в `JobManager` позволяет тестам воспроизвести обе точки
+остановки: `after_compute` (до сохранения) и `after_save` (до подтверждения).
+
+### Журналы и сводка
+
+`observability.py` пишет JSON-журнал `school_lab.jobs` по allowlist:
+`correlation_id`, `job_id`, `attempt_id`, `attempt_no`, `status`,
+`duration_ms`, `error_code`, `analyzer_version`, `event`. Полный текст и код
+сдачи, токены, секреты и произвольные `payload` в журнал не попадают.
+
+`correlation_id` генерируется в CLI/API (или берётся из `X-Correlation-ID`) и
+хранится в задании. Сводка `store.summary()` содержит `total_jobs`,
+`total_attempts`, `retries`, `by_status`, `total_duration_ms`,
+`avg_duration_ms` и `failed_by_code`. Она доступна в
+`school-lab summary --db`, в блоке `summary` у `analyze --show-jobs` и в
+`GET /stats` (только преподаватель). Отдельная платформа мониторинга не
+требуется.
+
+## Хранение
 
 SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для записи.
+
+Схема — `SCHEMA_VERSION = 2`. Несовместимая версия отвергается понятной
+ошибкой `SchemaVersionError`; старую БД нужно пересоздать через
+`school-lab init-db --reset` (миграции v1→v2 нет, это осознанное решение
+этапа А ЛР 4).
 
 | Таблица | Смысл |
 |---|---|
 | `submissions` | принятая версия сдачи (`payload_json` + `content_hash`) |
 | `assignments` | задания для восстановления `AnalysisContext` |
-| `jobs` | задания, попытки и переходы статусов |
-| `idempotency` | ключ клиента → задание; уникален |
-| `reports` | отчёты анализаторов и provenance |
-| `job_events` | журнал переходов для `GET /jobs/{id}` |
+| `jobs` | устойчивое задание по линии + проекция последней попытки |
+| `job_attempts` | неизменяемая история попыток, `not_before`/`retry_after_s` |
+| `idempotency` | ключ клиента → задание и попытка; уникален |
+| `reports` | отчёты; `is_canonical`, `attempt_id`, provenance |
+| `job_events` | журнал переходов с `attempt_no`, `error_code`, `duration_ms` |
 
 Инварианты закреплены в БД, а не только в коде:
 
-- `jobs_succeeded_requires_report` — статус `succeeded` невозможен без строки в
-  `reports`. Отчёт и финальный статус пишутся одной транзакцией, поэтому
-  промежуточного «готово, но без результата» состояния нет;
+- `UNIQUE(submission_id, analyzer_id, config_hash)` — одна линия анализа, один
+  устойчивый `job_id`;
+- `UNIQUE(job_id, attempt_no)` — попытки не перезаписываются;
+- `attempts_succeeded_requires_report` и `jobs_succeeded_requires_report` —
+  `succeeded` невозможен без отчёта;
+- `reports_one_canonical` — ровно один канонический отчёт на линию анализа;
+- `reports_no_update` — содержимое отчёта неизменно;
 - `submissions_no_update` / `submissions_no_delete` — принятая сдача неизменна,
   `submission_hash` всегда соответствует сохранённому документу;
-- `UNIQUE(submission_id, analyzer_id, config_hash, attempt_no)` — каждая
-  попытка отдельная;
 - `UNIQUE(idempotency_key)` разрешает гонку двух одинаковых постановок:
   проигравший откатывается и читает прежнее задание.
 
@@ -287,18 +424,11 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 
 | Ситуация | Результат |
 |---|---|
-| Новый ключ, очередь не полна | задание создано |
-| Тот же ключ и та же нагрузка | прежнее задание, `replayed=true`, новых строк нет |
+| Новый ключ, очередь не полна | задание и первая попытка созданы |
+| Тот же ключ и та же нагрузка | прежние задание и попытка, `replayed=true` |
 | Тот же ключ, другая нагрузка | `idempotency_conflict` |
-| После `failed` с тем же ключом | тот же упавший job (история сохранена) |
-| После `failed` с новым ключом | новая попытка, `attempt_no = MAX + 1` |
-
-`recover()` при старте:
-
-1. `running` без запроса отмены → `interrupted` (код `interrupted`), попытка
-   закрыта, автоматического повтора нет;
-2. `running`/`queued` с запросом отмены → `cancelled`;
-3. остальные `queued` подхватываются раннером.
+| Новая постановка по линии с каноническим отчётом | `replayed=true`, новых попыток нет |
+| Новая постановка по линии без успеха | новая попытка того же `job_id`, `attempt_no = MAX + 1` |
 
 История, отчёты и `submission_hash` читаются из того же файла, поэтому после
 рестарта доступны прошлые результаты, а исходные сдачи не меняются.
@@ -314,9 +444,10 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 | `GET /health` | без токена | `200` |
 | `POST /submissions` | student | `201` accepted, `200` duplicate |
 | `POST /submissions/{id}/analysis` | student-владелец | `202` первая постановка, `200` replay |
-| `GET /jobs/{id}` | владелец, teacher своего задания | `200` + `events` |
-| `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200`, все попытки |
+| `GET /jobs/{id}` | владелец, teacher своего задания | `200` + `attempts`, `events`, `review_required` |
+| `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200`, все попытки, `is_canonical` |
 | `POST /jobs/{id}/cancel` | student-владелец | `200` |
+| `GET /stats` | teacher | `200`, сводка по заданиям |
 
 Коды ошибок: `401` без/с неверным токеном, `403` для teacher на
 запись/отмену, `404` для чужого и несуществующего объекта (неотличимо), `409`
@@ -324,6 +455,8 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 queue_full` при переполненной очереди (сдача остаётся в БД).
 
 `Idempotency-Key` обязателен: без него `422 idempotency_key_required`.
+Необязательный `X-Correlation-ID` попадает в задание и все журналы; без него
+идентификатор генерируется.
 `analyzer_id` обязателен: без него `422 analyzer_id_required`.
 Ответы строятся по whitelist-схемам: токены и секреты провайдера в них не
 попадают, текст непредвиденного сбоя маскируется до имени типа исключения.
@@ -359,6 +492,7 @@ queue_full` при переполненной очереди (сдача ост�
 | `evaluate` | подобрать порог и посчитать метрики |
 | `diagnose` | построить контрольные случаи сходства |
 | `feedback` | retrieval-кандидаты и проверенный ответ по рубрике |
+| `summary` | сводка по заданиям из SQLite |
 | `init-db` | создать SQLite-схему и загрузить сдачи и задания |
 | `add-user` | выпустить bearer-токен и записать его в конфиг |
 | `serve` | запустить HTTP API |
@@ -394,6 +528,7 @@ uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
 # Хранилище и API
 uv run school-lab init-db --db data/lab3/app.db \
   --source data/submissions.jsonl --assignments data/assignments.json
+uv run school-lab summary --db data/lab3/app.db
 uv run school-lab add-user --role teacher --user-id teacher-1 \
   --assignment assignment-01 --auth-config data/lab3/auth.json
 uv run school-lab add-user --role student --user-id student-1 \
@@ -402,7 +537,8 @@ uv run school-lab serve --db data/lab3/app.db \
   --auth-config data/lab3/auth.json --port 8000
 ```
 
-`init-db` идемпотентен: повторный запуск не дублирует сдачи. `add-user`
+`init-db` идемпотентен: повторный запуск не дублирует сдачи. Флаг
+`--reset` удаляет файл БД перед созданием схемы v2. `add-user`
 печатает токен один раз в stdout и дописывает его в конфиг.
 
 ### Флаги `analyze`
@@ -421,11 +557,22 @@ uv run school-lab serve --db data/lab3/app.db \
 | `--batch-size` | `1` | размер пакета модельных запросов |
 | `--model-concurrency` | `4` | лимит обращений к модели |
 | `--fail-fast` | выключен | остановка на первой ошибке |
+| `--max-attempts` | `3` | число попыток для временных ошибок |
+| `--backoff-base` | `0.5` | базовая задержка перед повтором, секунды |
+| `--backoff-factor` | `2.0` | множитель экспоненциального backoff |
+| `--backoff-max` | `30` | потолок задержки, секунды |
+| `--jitter` | `0.2` | доля jitter в задержке |
+| `--retry-seed` | нет | зерно jitter для воспроизводимых прогонов |
+| `--retry-job-timeout` | выключен | повторять тайм-ауты |
+| `--retry-internal-error` | выключен | повторять внутренние ошибки |
+| `--correlation-id` | генерируется | идентификатор корреляции журналов |
+| `--log-file` | нет | путь к JSON-журналу заданий |
 | `--show-jobs` | выключен | сводка заданий и конфигурации |
 
 Без `--show-jobs` печатается JSON-массив отчётов в детерминированном порядке
-источник × анализаторы. С `--show-jobs` — объект `reports`, `jobs`, `rejected`,
-`counts`, `execution_config`, `execution_config_hash`, `max_in_flight`.
+источник × анализаторы. С `--show-jobs` — объект `reports`, `jobs`,
+`attempts`, `rejected`, `counts`, `summary`, `execution_config`,
+`execution_config_hash`, `max_in_flight`.
 
 ## Конфигурация
 
@@ -437,6 +584,8 @@ uv run school-lab serve --db data/lab3/app.db \
 | `SCHOOL_LAB_PROCESSING_VERSION` | `lab1-v1` | версия обработки в manifest |
 | `SCHOOL_LAB_FEATURE_SCHEMA_VERSION` | `features-1` | версия схемы признаков для ML |
 | `SCHOOL_LAB_PROMPT_VERSION` | `prompt-1` | версия шаблона запроса для LLM |
+| `SCHOOL_LAB_INPUT_MAX_CHARS` | `20000` | предел длины входа анализатора |
+| `SCHOOL_LAB_ARTIFACT_MAX_AGE_DAYS` | `180` | допустимый возраст ML-артефакта |
 
 Версия конфигурации входит в `config_hash` отчёта: для ML используется версия
 схемы признаков, для LLM — версия шаблона. Режимы возвращают детерминированный
@@ -517,6 +666,7 @@ scripts/measure_lab3b.py      sequential против concurrent на SQLite
 reports/lab_1_report.md       отчёт по ЛР 1
 reports/lab_2_report.md       отчёт по ЛР 2
 reports/lab_3_report.md       отчёт по ЛР 3
+reports/lab_4_report.md       отчёт по ЛР 4 (этап А)
 reports/lab2/                 эксперимент, диагностика и mlruns
 reports/lab3/benchmark.json   замеры выбора исполнителя
 reports/lab3/benchmark_b.json замеры sequential против concurrent
@@ -563,7 +713,14 @@ uv run mypy
   откат транзакции, `recover()`, чтение после рестарта;
 - идемпотентность: replay, конфликт нагрузки, новая попытка, гонка двух
   постановок;
-- API: 401/403/404/409/422/429, матрица доступа, отсутствие секретов в ответах.
+- API: 401/403/404/409/422/429, матрица доступа, отсутствие секретов в ответах;
+- ЛР 4: классификация permanent/transient, конечное число попыток с
+  детерминированными backoff и jitter, обе точки остановки (`after_compute`,
+  `after_save`) и подтверждение сохранённого отчёта без повторного запуска,
+  единственный канонический отчёт на линию, allowlist журналов и сводка,
+  `input_too_long`, `invalid_evidence`, prompt injection и
+  `insufficient_evidence`, несовместимая схема признаков и устаревший
+  артефакт, отказ от схемы v1.
 
 ## Замеры
 
