@@ -68,7 +68,7 @@ flowchart TB
 | Класс | Коды | Повтор |
 |---|---|---|
 | transient | `model_unavailable`, `model_timeout` | по умолчанию, до `max_attempts` |
-| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | только с явными флагами |
+| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | `retry_job_timeout` и `retry_internal_error` — флаги CLI; `retry_interrupted` — только программно |
 | permanent | `invalid_json`, `schema_error`, `invalid_model_response`, `invalid_evidence`, `input_too_long`, `invalid_source`, `feature_schema_mismatch`, `stale_artifact`, `analysis_error`, `queue_full`, `cancelled` | не повторяются |
 
 `retry.py` содержит `classify_error` и `RetryPolicy`:
@@ -107,6 +107,11 @@ flowchart TB
 Повторная постановка по линии с уже сохранённым каноническим отчётом
 идемпотентна: `replayed=true`, новых попыток и отчётов нет. Повторная
 постановка по линии без успеха создаёт новую попытку того же `job_id`.
+Если `save_report` вызывают для попытки, чья линия уже имеет канонический
+отчёт другой попытки, результат сохраняется как диагностический
+(`is_canonical = 0`); частичный уникальный индекс `reports_one_canonical`
+отклоняет второй канонический отчёт только при прямом `INSERT` в обход
+этой логики.
 
 ## 5. Остановка и восстановление
 
@@ -114,7 +119,7 @@ flowchart TB
 
 | Точка | Что происходит | Восстановление |
 |---|---|---|
-| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор только по флагу `retry_interrupted` |
+| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор только при программно заданном `retry_interrupted` |
 | `after_save` | отчёт сохранён, статус не подтверждён | `confirm_attempt` без повторного запуска анализатора |
 
 `recover()`:
@@ -153,8 +158,13 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | слишком длинный вход | отказ без повторов | `input_too_long` |
 | невалидный JSON ответа | отказ без повторов | `invalid_model_response` |
 | неверная ссылка evidence | отказ без повторов | `invalid_evidence` |
-| несовместимая схема признаков | отказ без повторов | `feature_schema_mismatch` |
-| устаревший ML-артефакт | отказ без повторов | `stale_artifact` |
+| несовместимая схема признаков | `check_artifact` отклоняет; встроенные анализаторы её пока не вызывают | `feature_schema_mismatch` |
+| устаревший ML-артефакт | `check_artifact` отклоняет; встроенные анализаторы её пока не вызывают | `stale_artifact` |
+
+Предел входа (`input_too_long`) включается только явной передачей `max_chars`
+в анализатор: `Settings.input_max_chars` задаёт значение, но встроенная
+регистрация его не прокидывает. Проверка артефактов (`artifacts.py`) на этапе А
+покрыта тестами, но ещё не подключена к конвейеру заданий.
 
 Политика этапа А — без fallback на baseline: окончательный сбой оставляет job
 `failed`, а диагностический отчёт (`processing_error`, `review_required=true`,
@@ -210,5 +220,5 @@ uv run ruff check src tests
 uv run mypy
 ```
 
-`pytest` — 439 passed, 2 skipped (ML-тесты ЛР 2 пропущены без `scikit-learn`).
+`pytest` — 451 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
 `ruff` и `mypy --strict` проходят без замечаний.
