@@ -42,7 +42,8 @@ uv run mypy
 освобождение файла, диапазоны `evidence` и неизменность исходной сдачи.
 Для ЛР 3 добавлены асинхронные тесты (`pytest-asyncio`): лимиты
 одновременности и очереди, тайм-ауты, отмена, коды ошибок модели, оба
-исполнителя и флаги CLI.
+исполнителя и флаги CLI. Тесты этапа Б проверяют SQLite-хранилище,
+идемпотентность, восстановление после рестарта и HTTP-контракт.
 
 ## Команды CLI
 
@@ -120,8 +121,11 @@ data/
   invalid_submissions.jsonl  ошибочные записи
   assignments.json           задания и разрешённые шаблоны
   manifest.json              идентификаторы, хеши, версия обработки
+  lab2/                      корпус пар, split и задания ЛР 2
+  lab3/                      SQLite и auth.json (создаются, в .gitignore)
 
 src/school_lab/
+  __init__.py         публичный экспорт пакета
   errors.py           структурированные ошибки code/field/message
   models.py           доменные модели Submission, Assignment, Acceptance
   parser.py           JSON-разбор и явная валидация схемы
@@ -138,6 +142,7 @@ src/school_lab/
   ai.py               InputPreparer, FeedbackBuilder, RequirementsAnalyzer, stub
   jobs.py             AnalysisJob, JobSpec, статусы и коды ошибок
   executor.py         пулы потоков и процессов, ExecutionConfig
+  job_store.py        порт JobStore и InMemoryJobStore
   job_manager.py      очередь, лимиты, тайм-ауты, отмена, collect-errors
   application.py      явная сборка репозитория, сервисов и реестра
   manifest.py         построение и чтение manifest
@@ -155,19 +160,32 @@ src/school_lab/
   lab2_ml.py          признаки пары и ML-классификатор (optional)
   lab2_mlflow.py      локальный экспорт прогона в MLflow (optional)
   lab2_diagnostics.py контрольные случаи сходства и шаблона
+  lab2_cli.py         подкоманды ЛР 2 (compare, evaluate, feedback, diagnose)
   worker.py           синхронный вход анализатора для пула процессов
   lab3_bench.py       синтетические CPU/I/O анализаторы для замеров
+  sqlite_store.py     схема SQLite, триггеры, транзакции, recover()
+  job_io.py           JSON-представления сдач и заданий для хранилища
+  report_io.py        сериализация и разбор AnalysisReport
+  lab3_service.py     сценарии этапа Б и правила доступа
+  lab3_auth.py        Principal и непрозрачные bearer-токены
+  lab3_api.py         FastAPI-приложение этапа Б
 
-tests/                unit, контрактные и интеграционные тесты
-tests/lab3_helpers.py управляемые адаптеры: задержка, ошибка, зависание
+tests/                        unit, контрактные и интеграционные тесты
+tests/lab2_helpers.py         помощники тестов ЛР 2
+tests/lab3_helpers.py         управляемые адаптеры: задержка, ошибка, зависание
+tests/lab3b_helpers.py        барьерные адаптеры и ожидание состояний этапа Б
+tests/test_lab3b_*.py         тесты хранилища, идемпотентности, лимитов и API
 scripts/build_lab2_corpus.py  детерминированная сборка корпуса ЛР 2
 scripts/measure_lab1.py       замеры времени ЛР 1
 scripts/measure_lab2.py       замеры времени и памяти ЛР 2
 scripts/measure_lab3.py       потоки против процессов и лаг event loop
+scripts/measure_lab3b.py      sequential против concurrent на SQLite
 reports/lab_1_report.md       отчёт по этапам A и B
 reports/lab_2_report.md       отчёт по ЛР 2
-reports/lab_3_report.md       отчёт по ЛР 3, этап A
-reports/lab3/benchmark.json   результаты замеров ЛР 3
+reports/lab_3_report.md       отчёт по ЛР 3, этапы A и Б
+reports/lab2/                 эксперимент, диагностика и mlruns ЛР 2
+reports/lab3/benchmark.json   результаты замеров ЛР 3, этап А
+reports/lab3/benchmark_b.json результаты замеров ЛР 3, этап Б
 ```
 
 ## Контракт анализатора
