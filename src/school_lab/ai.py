@@ -493,8 +493,13 @@ class RequirementsAnalyzer:
     analyzer_id = "requirements"
     analyzer_version = "1.0"
 
-    def __init__(self, preparer: InputPreparer | None = None) -> None:
-        self._preparer = preparer or FeatureInputPreparer()
+    def __init__(
+        self,
+        preparer: InputPreparer | None = None,
+        *,
+        max_chars: int | None = None,
+    ) -> None:
+        self._preparer = preparer or FeatureInputPreparer(max_chars=max_chars)
 
     def analyze(
         self,
@@ -568,13 +573,15 @@ class StubFeedbackAnalyzer:
         insufficient = any(
             verdict.status == "insufficient_evidence" for verdict in feedback.criteria
         )
+        # Пустой criteria означает, что рубрика не проверена ни по одному
+        # пункту: без оснований нужен ручной разбор, а не «всё хорошо».
         return make_report(
             submission,
             context,
             self.analyzer_id,
             self.analyzer_version,
             (finding,),
-            review_required=feedback.review_required or insufficient,
+            review_required=feedback.review_required or insufficient or not feedback.criteria,
             provenance={
                 "analyzer_id": self.analyzer_id,
                 "analyzer_version": self.analyzer_version,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .ai import (
@@ -10,12 +11,20 @@ from .ai import (
     RequirementsAnalyzer,
     StubFeedbackAnalyzer,
 )
+from .analysis import AnalysisContext, AnalysisReport, Analyzer
 from .analysis_service import AnalysisService
 from .analyzers import (
     DeclarationAnalyzer,
     LengthAnalyzer,
     TemplateAnalyzer,
 )
+from .artifacts import (
+    ArtifactManifest,
+    ArtifactManifestSource,
+    check_from_settings,
+)
+from .config import Settings
+from .models import Submission
 from .registry import AnalyzerRegistry
 from .repository import InMemorySubmissionRepository
 from .service import SubmissionService
@@ -31,18 +40,80 @@ class Application:
     registry: AnalyzerRegistry
 
 
-def build_registry(model: ModelAdapter | None = None) -> AnalyzerRegistry:
+class CheckedArtifactAnalyzer:
+    """Обёртка анализатора: перед запуском проверяет манифест артефакта.
+
+    Несовместимая схема признаков или устаревший артефакт поднимаются до
+    вызова внутреннего анализатора как постоянные `JobError`; повтор тогда
+    не выполняется.
+    """
+
+    def __init__(
+        self,
+        inner: Analyzer,
+        source: ArtifactManifestSource,
+        settings: Settings,
+    ) -> None:
+        self._inner = inner
+        self._source = source
+        self._settings = settings
+        self.analyzer_id = inner.analyzer_id
+        self.analyzer_version = inner.analyzer_version
+
+    def analyze(
+        self,
+        submission: Submission,
+        context: AnalysisContext,
+    ) -> AnalysisReport:
+        manifest = self._source.manifest()
+        if manifest is not None:
+            check_from_settings(manifest, self._settings)
+        return self._inner.analyze(submission, context)
+
+
+def build_registry(
+    model: ModelAdapter | None = None,
+    *,
+    settings: Settings | None = None,
+    artifacts: Mapping[str, ArtifactManifest] | None = None,
+) -> AnalyzerRegistry:
+    """Собрать стандартный реестр анализаторов.
+
+    `settings` задаёт лимит входа и параметры проверки артефактов;
+    `artifacts` — манифесты обученных моделей по analyzer_id. Анализаторы с
+    манифестом проверяются перед запуском.
+    """
+    active = settings or Settings()
+    manifests = dict(artifacts or {})
     registry = AnalyzerRegistry()
     registry.register("length", LengthAnalyzer)
     registry.register("template", TemplateAnalyzer)
     registry.register("declaration", DeclarationAnalyzer)
-    registry.register("requirements", RequirementsAnalyzer)
-    adapter = model or LocalModelStub()
     registry.register(
-        "stub-feedback",
-        lambda: StubFeedbackAnalyzer(adapter),
+        "requirements",
+        lambda: RequirementsAnalyzer(max_chars=active.input_max_chars),
     )
+    adapter = model or LocalModelStub()
+
+    def feedback() -> Analyzer:
+        manifest = manifests.get("stub-feedback")
+        analyzer = StubFeedbackAnalyzer(adapter, max_chars=active.input_max_chars)
+        if manifest is None:
+            return analyzer
+        return CheckedArtifactAnalyzer(analyzer, _StaticManifest(manifest), active)
+
+    registry.register("stub-feedback", feedback)
     return registry
+
+
+class _StaticManifest:
+    """Источник фиксированного манифеста для проверки артефакта."""
+
+    def __init__(self, manifest: ArtifactManifest) -> None:
+        self._manifest = manifest
+
+    def manifest(self) -> ArtifactManifest:
+        return self._manifest
 
 
 def build_registry_with_limits(
@@ -51,6 +122,8 @@ def build_registry_with_limits(
     batch_size: int = 1,
     model_timeout_s: float | None = None,
     inner: ModelAdapter | None = None,
+    settings: Settings | None = None,
+    artifacts: Mapping[str, ArtifactManifest] | None = None,
 ) -> AnalyzerRegistry:
     """Реестр с ограниченным модельным адаптером для конкурентного запуска."""
     adapter = LimitedModelAdapter(
@@ -61,12 +134,16 @@ def build_registry_with_limits(
         ),
         timeout_s=model_timeout_s,
     )
-    return build_registry(adapter)
+    return build_registry(adapter, settings=settings, artifacts=artifacts)
 
 
-def build_application(model: ModelAdapter | None = None) -> Application:
+def build_application(
+    model: ModelAdapter | None = None,
+    *,
+    settings: Settings | None = None,
+) -> Application:
     repository = InMemorySubmissionRepository()
-    registry = build_registry(model)
+    registry = build_registry(model, settings=settings)
     return Application(
         repository=repository,
         submission_service=SubmissionService(repository),

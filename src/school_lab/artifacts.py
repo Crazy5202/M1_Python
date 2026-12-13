@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol, runtime_checkable
 
+from .config import Settings
 from .jobs import JobError, JobErrorCode
 
 
@@ -61,9 +63,39 @@ def check_artifact(
         raise StaleArtifact(f"Артефакт старше {max_age_days} дней: создан {created.isoformat()}")
 
 
+@runtime_checkable
+class ArtifactManifestSource(Protocol):
+    """Источник манифеста артефакта, обученного для анализатора."""
+
+    def manifest(self) -> ArtifactManifest | None: ...
+
+
+def check_from_settings(
+    manifest: ArtifactManifest,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Проверить артефакт по текущим настройкам анализа.
+
+    Артефакт — обученная ML-модель, поэтому схема сверяется с
+    `feature_schema_version`; предел возраста берётся из
+    `artifact_max_age_days`. Явные аргументы `check_artifact` остаются для
+    точечных вызовов.
+    """
+    check_artifact(
+        manifest,
+        expected_schema_version=settings.feature_schema_version,
+        max_age_days=settings.artifact_max_age_days,
+        now=now,
+    )
+
+
 __all__ = [
     "ArtifactManifest",
+    "ArtifactManifestSource",
     "FeatureSchemaMismatch",
     "StaleArtifact",
     "check_artifact",
+    "check_from_settings",
 ]

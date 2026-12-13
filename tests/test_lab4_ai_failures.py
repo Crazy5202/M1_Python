@@ -85,7 +85,6 @@ def test_invalid_json_is_not_retried(tmp_path) -> None:
     runtime.store.close()
 
     assert len(attempts) == 1
-    assert job.status if False else True
     assert attempts[0].error_code == JobErrorCode.INVALID_MODEL_RESPONSE.value
 
 
@@ -211,7 +210,8 @@ def test_missing_criteria_makes_review_required(tmp_path) -> None:
 
     report = outcomes[0].report
     assert report is not None
-    assert report.review_required is False  # модель явно не просила review
+    # Рубрика не проверена ни по одному критерию — обязателен ручной разбор.
+    assert report.review_required is True
 
 
 def test_model_unavailable_leaves_review_required_diagnostic(tmp_path) -> None:

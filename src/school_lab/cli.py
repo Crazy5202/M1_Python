@@ -92,7 +92,7 @@ def _analyze(args: argparse.Namespace) -> int:
             model_concurrency_limit=args.model_concurrency,
         ),
     )
-    application = build_application(adapter)
+    application = build_application(adapter, settings=settings)
 
     if args.log_file:
         configure_logging(log_file=args.log_file)
@@ -113,6 +113,7 @@ def _analyze(args: argparse.Namespace) -> int:
         retry_seed=args.retry_seed,
         retry_job_timeout=args.retry_job_timeout,
         retry_internal_error=args.retry_internal_error,
+        retry_interrupted=args.retry_interrupted,
     )
 
     manager = JobManager(
@@ -182,9 +183,7 @@ async def _analyze_jobs(
                 "reports": reports,
                 "jobs": [outcome.job.to_dict() for outcome in outcomes],
                 "attempts": [
-                    attempt.to_dict()
-                    for outcome in outcomes
-                    for attempt in outcome.attempts
+                    attempt.to_dict() for outcome in outcomes for attempt in outcome.attempts
                 ],
                 "rejected": rejected,
                 "counts": manager.counts(),
@@ -266,6 +265,31 @@ def _summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _recover(args: argparse.Namespace) -> int:
+    """Восстановить незавершённые попытки в SQLite после остановки процесса."""
+    from .sqlite_store import SqliteDatabase, SqliteJobStore
+
+    config = ExecutionConfig(
+        max_attempts=args.max_attempts,
+        backoff_base_s=args.backoff_base,
+        backoff_factor=args.backoff_factor,
+        backoff_max_s=args.backoff_max,
+        jitter_ratio=args.jitter,
+        retry_seed=args.retry_seed,
+        retry_job_timeout=args.retry_job_timeout,
+        retry_internal_error=args.retry_internal_error,
+        retry_interrupted=args.retry_interrupted,
+    )
+    database = SqliteDatabase(args.db)
+    store = SqliteJobStore(database)
+    try:
+        report = store.recover(config.retry_policy())
+    finally:
+        store.close()
+    _print_json(report.to_dict())
+    return 0
+
+
 def _add_user(args: argparse.Namespace) -> int:
     """Выпустить непрозрачный токен и записать его в локальный конфиг."""
     from .lab3_auth import Principal, issue_token, load_tokens, write_auth_config
@@ -317,6 +341,7 @@ def _build_app(args: argparse.Namespace):  # type: ignore[no-untyped-def]
     registry = build_registry_with_limits(
         model_concurrency_limit=args.concurrency,
         batch_size=args.batch_size,
+        settings=settings,
     )
     authenticator = TokenAuthenticator.from_file(args.auth_config)
     runtime = build_runtime(
@@ -493,6 +518,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Повторять задания с внутренней ошибкой",
     )
     analyze_parser.add_argument(
+        "--retry-interrupted",
+        action="store_true",
+        help="При восстановлении повторять прерванные попытки",
+    )
+    analyze_parser.add_argument(
         "--correlation-id",
         default=None,
         help="Идентификатор корреляции для структурированных журналов",
@@ -531,6 +561,22 @@ def build_parser() -> argparse.ArgumentParser:
     summary_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к файлу SQLite")
     summary_parser.add_argument("--correlation-id", default=None)
     summary_parser.set_defaults(handler=_summary)
+
+    recover_parser = subparsers.add_parser(
+        "recover",
+        help="Восстановить незавершённые попытки в SQLite после остановки",
+    )
+    recover_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к файлу SQLite")
+    recover_parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
+    recover_parser.add_argument("--backoff-base", type=float, default=DEFAULT_BASE_DELAY_S)
+    recover_parser.add_argument("--backoff-factor", type=float, default=DEFAULT_BACKOFF_FACTOR)
+    recover_parser.add_argument("--backoff-max", type=float, default=DEFAULT_MAX_DELAY_S)
+    recover_parser.add_argument("--jitter", type=float, default=DEFAULT_JITTER_RATIO)
+    recover_parser.add_argument("--retry-seed", type=int, default=None)
+    recover_parser.add_argument("--retry-job-timeout", action="store_true")
+    recover_parser.add_argument("--retry-internal-error", action="store_true")
+    recover_parser.add_argument("--retry-interrupted", action="store_true")
+    recover_parser.set_defaults(handler=_recover)
 
     add_user_parser = subparsers.add_parser(
         "add-user",

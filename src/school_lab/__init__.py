@@ -44,9 +44,18 @@ from .analyzers import (
 from .application import (
     DEFAULT_ANALYZERS,
     Application,
+    CheckedArtifactAnalyzer,
     build_application,
     build_registry,
     build_registry_with_limits,
+)
+from .artifacts import (
+    ArtifactManifest,
+    ArtifactManifestSource,
+    FeatureSchemaMismatch,
+    StaleArtifact,
+    check_artifact,
+    check_from_settings,
 )
 from .config import AnalysisMode, Settings
 from .corpus import (
@@ -185,8 +194,11 @@ __all__ = [
     "Analyzer",
     "AnalyzerRegistry",
     "Application",
+    "ArtifactManifest",
+    "ArtifactManifestSource",
     "Assignment",
     "BatchConfig",
+    "CheckedArtifactAnalyzer",
     "DEFAULT_ANALYZERS",
     "DeclarationAnalyzer",
     "ErrorCode",
@@ -194,10 +206,14 @@ __all__ = [
     "ExecutionConfig",
     "Executor",
     "FeatureInputPreparer",
+    "FeatureSchemaMismatch",
     "FeedbackBuilder",
     "Finding",
     "ImportIssue",
     "ImportResult",
+    "StaleArtifact",
+    "check_artifact",
+    "check_from_settings",
     "EnqueueOutcome",
     "ImportedSubmission",
     "InMemoryJobStore",
