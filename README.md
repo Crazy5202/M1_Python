@@ -170,10 +170,10 @@ class Analyzer(Protocol):
 
 - **Слишком длинный вход.** `InputPreparer` принимает `max_chars`; превышение
   поднимает `InputTooLong` → `input_too_long` (permanent, без повторов).
-  `Settings.input_max_chars` (`SCHOOL_LAB_INPUT_MAX_CHARS`) задаёт значение по
-  умолчанию, но лимит включается только явной передачей `max_chars` в
-  `StubFeedbackAnalyzer`: встроенная регистрация анализатора его не
-  прокидывает.
+  `Settings.input_max_chars` (`SCHOOL_LAB_INPUT_MAX_CHARS`) подставляется
+  встроенной регистрацией: `build_registry` передаёт его в `RequirementsAnalyzer`
+  и `StubFeedbackAnalyzer`, поэтому лимит действует без ручной передачи
+  `max_chars`.
 - **Невалидный JSON.** `parse_feedback` проверяет структуру ответа и
   отклоняет неизвестные поля; `SubmissionError` оборачивается в
   `InvalidModelResponse` → `invalid_model_response`.
@@ -187,7 +187,9 @@ class Analyzer(Protocol):
   или выставить балл: `score` всегда `None`.
 - **Недостаток оснований.** Статусы критериев —
   `satisfied / not_satisfied / insufficient_evidence`; при недостатке
-  оснований остаётся `insufficient_evidence` и `review_required=True`.
+  оснований остаётся `insufficient_evidence` и `review_required=True`. Пустой
+  список критериев в ответе модели тоже поднимает `review_required=True`:
+  рубрика не проверена ни по одному пункту.
 - **Нет инструментов и секретов.** Анализатор не получает доступа к
   исполнению кода сдачи или секретам: во входе модели только подготовленный
   документ, в журналах и ответах — только allowlist полей.
@@ -197,10 +199,12 @@ class Analyzer(Protocol):
   попытки) делает ручной разбор видимым машинно.
 - **ML-артефакты.** `artifacts.py` проверяет несовместимую схему признаков
   (`feature_schema_mismatch`) и устаревший артефакт (`stale_artifact`) — обе
-  ошибки постоянные. `check_artifact` — отдельная проверка с явными
-  аргументами (`expected_schema_version`, `max_age_days`): встроенные
-  анализаторы её пока не вызывают, поэтому на этапе А она покрыта тестами, а
-  не конвейером заданий.
+  ошибки постоянные. Проверка встроена в конвейер: `build_registry(settings=…,
+  artifacts={analyzer_id: ArtifactManifest})` оборачивает анализатор в
+  `CheckedArtifactAnalyzer`, который перед вызовом сверяет
+  `feature_schema_version` и `artifact_max_age_days` из `Settings`. Без
+  переданного манифеста проверка не выполняется; низкоуровневый
+  `check_artifact` остаётся для точечных вызовов с явными аргументами.
 
 ## Сравнение работ
 
@@ -322,7 +326,7 @@ monkeypatch основного процесса им не виден.
 | Класс | Коды | Повтор |
 |---|---|---|
 | transient | `model_unavailable`, `model_timeout` | по умолчанию, до `max_attempts` |
-| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | `retry_job_timeout` и `retry_internal_error` доступны флагами CLI; `retry_interrupted` задаётся только программно (`ExecutionConfig`/`RetryPolicy`), CLI-флага у него нет |
+| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | `retry_job_timeout`, `retry_internal_error` и `retry_interrupted` доступны флагами CLI (`analyze` и `recover`) |
 | permanent | `invalid_json`, `schema_error`, `invalid_model_response`, `invalid_evidence`, `input_too_long`, `invalid_source`, `feature_schema_mismatch`, `stale_artifact`, `analysis_error`, `queue_full`, `cancelled` | не повторяются никогда |
 
 Классификация и политика живут в `retry.py` (`classify_error`,
@@ -379,10 +383,16 @@ monkeypatch основного процесса им не виден.
 1. `running` + канонический отчёт уже сохранён → `confirm_attempt` без
    повторного запуска анализатора (`RecoveryReport.confirmed`);
 2. `running` без отчёта и без запроса отмены → `interrupted`; если политика
-   разрешает повтор `interrupted` (`retry_interrupted` задаётся программно,
-   CLI-флага нет), планируется новая попытка (`RecoveryReport.retried`);
+   разрешает повтор `interrupted` (флаг `--retry-interrupted` у `analyze` и
+   `recover` либо `retry_interrupted` в `ExecutionConfig`/`RetryPolicy`),
+   планируется новая попытка (`RecoveryReport.retried`);
 3. активная попытка с запросом отмены → `cancelled`;
 4. `queued` подхватывает раннер.
+
+`recover()` выполняется автоматически в `lifespan` HTTP-приложения (`serve`).
+Для файла SQLite без запуска API есть команда `school-lab recover --db …`:
+она принимает те же retry-флаги (включая `--retry-interrupted`) и печатает
+`RecoveryReport` (`confirmed`/`interrupted`/`cancelled`/`retried`).
 
 `FaultHook` в `JobManager` позволяет тестам воспроизвести обе точки
 остановки: `after_compute` (до сохранения) и `after_save` (до подтверждения).
@@ -508,6 +518,7 @@ queue_full` при переполненной очереди (сдача ост�
 | `diagnose` | построить контрольные случаи сходства |
 | `feedback` | retrieval-кандидаты и проверенный ответ по рубрике |
 | `summary` | сводка по заданиям из SQLite |
+| `recover` | восстановить незавершённые попытки в SQLite |
 | `init-db` | создать SQLite-схему и загрузить сдачи и задания |
 | `add-user` | выпустить bearer-токен и записать его в конфиг |
 | `serve` | запустить HTTP API |
@@ -544,6 +555,7 @@ uv run school-lab feedback --submission-id lab2-sq-01-base --k 3
 uv run school-lab init-db --db data/lab3/app.db \
   --source data/submissions.jsonl --assignments data/assignments.json
 uv run school-lab summary --db data/lab3/app.db
+uv run school-lab recover --db data/lab3/app.db --retry-interrupted
 uv run school-lab add-user --role teacher --user-id teacher-1 \
   --assignment assignment-01 --auth-config data/lab3/auth.json
 uv run school-lab add-user --role student --user-id student-1 \
@@ -556,7 +568,10 @@ uv run school-lab serve --db data/lab3/app.db \
 `--reset` удаляет файл БД перед созданием схемы v2. `add-user`
 печатает токен один раз в stdout и дописывает его в конфиг.
 `summary` принимает `--correlation-id`: если он передан, значение
-добавляется в выводимый JSON сводки.
+добавляется в выводимый JSON сводки. `recover` печатает `RecoveryReport` и
+принимает retry-флаги (`--max-attempts`, `--backoff-*`, `--jitter`,
+`--retry-seed`, `--retry-job-timeout`, `--retry-internal-error`,
+`--retry-interrupted`).
 
 ### Флаги `analyze`
 
@@ -582,6 +597,7 @@ uv run school-lab serve --db data/lab3/app.db \
 | `--retry-seed` | нет | зерно jitter для воспроизводимых прогонов |
 | `--retry-job-timeout` | выключен | повторять тайм-ауты |
 | `--retry-internal-error` | выключен | повторять внутренние ошибки |
+| `--retry-interrupted` | выключен | повторять прерванные при восстановлении попытки |
 | `--correlation-id` | генерируется | идентификатор корреляции журналов |
 | `--log-file` | нет | путь к JSON-журналу заданий |
 | `--show-jobs` | выключен | сводка заданий и конфигурации |
@@ -601,8 +617,8 @@ uv run school-lab serve --db data/lab3/app.db \
 | `SCHOOL_LAB_PROCESSING_VERSION` | `lab1-v1` | версия обработки в manifest |
 | `SCHOOL_LAB_FEATURE_SCHEMA_VERSION` | `features-1` | версия схемы признаков для ML |
 | `SCHOOL_LAB_PROMPT_VERSION` | `prompt-1` | версия шаблона запроса для LLM |
-| `SCHOOL_LAB_INPUT_MAX_CHARS` | `20000` | предел длины входа анализатора; применяется при явной передаче `max_chars` |
-| `SCHOOL_LAB_ARTIFACT_MAX_AGE_DAYS` | `180` | допустимый возраст ML-артефакта для `check_artifact` |
+| `SCHOOL_LAB_INPUT_MAX_CHARS` | `20000` | предел длины входа; передаётся встроенным `requirements`/`stub-feedback` |
+| `SCHOOL_LAB_ARTIFACT_MAX_AGE_DAYS` | `180` | допустимый возраст ML-артефакта для `CheckedArtifactAnalyzer`/`check_artifact` |
 
 Версия конфигурации входит в `config_hash` отчёта: для ML используется версия
 схемы признаков, для LLM — версия шаблона. Режимы возвращают детерминированный
@@ -640,7 +656,7 @@ src/school_lab/
   registry.py         реестр фабрик анализаторов
   analysis_service.py выбор анализатора по реестру и проверка отчёта
   ai.py               InputPreparer, FeedbackBuilder, RequirementsAnalyzer, stub
-  application.py      явная сборка репозитория, сервисов и реестра
+  application.py      явная сборка репозитория, сервисов, реестра и проверки артефактов
 
   lab2_models.py      CorpusRecord, PairLabel, PairScore, PairEvidence
   corpus.py           ленивый разбор корпуса сравнения и разметки
@@ -665,7 +681,7 @@ src/school_lab/
   sqlite_store.py     схема SQLite, триггеры, транзакции, recover()
   retry.py            классификация ошибок, RetryPolicy, backoff и jitter
   observability.py    JSON-журнал заданий по allowlist полей
-  artifacts.py        проверка схемы признаков и свежести ML-артефакта
+  artifacts.py        проверка схемы/свежести ML-артефакта, check_from_settings
   job_io.py           JSON-представления сдач и заданий для хранилища
   report_io.py        сериализация и разбор AnalysisReport
   lab3_service.py     сценарии API и правила доступа
@@ -680,7 +696,8 @@ tests/lab3b_helpers.py        барьерные адаптеры и ожида�
 tests/test_lab3b_*.py         тесты хранилища, идемпотентности, лимитов и API
 tests/lab4_helpers.py         FakeClock, политики и управляемые анализаторы ЛР 4
 tests/test_lab4_*.py          повторы, попытки, восстановление, канонический
-                              отчёт, журналы, AI/ML-сбои, схема и API
+                              отчёт, журналы, AI/ML-сбои, схема, API,
+                              проверки пайплайна и CLI `recover`
 scripts/build_lab2_corpus.py  детерминированная сборка корпуса пар
 scripts/measure_lab1.py       замеры времени приёма и анализа
 scripts/measure_lab2.py       замеры времени и памяти сравнения
@@ -743,7 +760,8 @@ uv run mypy
   единственный канонический отчёт на линию, allowlist журналов и сводка,
   `input_too_long`, `invalid_evidence`, prompt injection и
   `insufficient_evidence`, несовместимая схема признаков и устаревший
-  артефакт, отказ от схемы v1.
+  артефакт (в том числе встроенные в конвейер через `CheckedArtifactAnalyzer`),
+  лимит входа из `Settings`, CLI-команда `recover`, отказ от схемы v1.
 
 ## Замеры
 

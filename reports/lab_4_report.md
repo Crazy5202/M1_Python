@@ -17,6 +17,7 @@ flowchart TB
         STATS["summary / GET /stats"]
     end
     subgraph MANAGER["JobManager"]
+        CHECK["CheckedArtifactAnalyzer: схема/свежесть"]
         EXEC["_execute: вызов анализатора"]
         SAVE["save_report (INSERT)"]
         CONF["confirm_attempt"]
@@ -34,6 +35,7 @@ flowchart TB
         SUM["summary(): статусы, время, повторы"]
     end
     API --> MANAGER
+    CHECK --> EXEC
     EXEC --> FAULT
     FAULT --> SAVE --> CONF
     SAVE --> REP
@@ -68,7 +70,7 @@ flowchart TB
 | Класс | Коды | Повтор |
 |---|---|---|
 | transient | `model_unavailable`, `model_timeout` | по умолчанию, до `max_attempts` |
-| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | `retry_job_timeout` и `retry_internal_error` — флаги CLI; `retry_interrupted` — только программно |
+| transient по флагу | `job_timeout`, `internal_error`, `interrupted` | `retry_job_timeout`, `retry_internal_error` и `retry_interrupted` — флаги CLI (`analyze` и `recover`) |
 | permanent | `invalid_json`, `schema_error`, `invalid_model_response`, `invalid_evidence`, `input_too_long`, `invalid_source`, `feature_schema_mismatch`, `stale_artifact`, `analysis_error`, `queue_full`, `cancelled` | не повторяются |
 
 `retry.py` содержит `classify_error` и `RetryPolicy`:
@@ -119,7 +121,7 @@ flowchart TB
 
 | Точка | Что происходит | Восстановление |
 |---|---|---|
-| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор только при программно заданном `retry_interrupted` |
+| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор при `--retry-interrupted` (или `retry_interrupted` в политике) |
 | `after_save` | отчёт сохранён, статус не подтверждён | `confirm_attempt` без повторного запуска анализатора |
 
 `recover()`:
@@ -132,6 +134,11 @@ flowchart TB
 
 Повторное восстановление не создаёт дублей: канонический отчёт один, попытки
 не перезаписываются.
+
+Восстановление запускается автоматически в `lifespan` HTTP-приложения
+(`serve`) и вручную из CLI командой `school-lab recover --db …`. Команда
+принимает те же retry-флаги, что и `analyze`, включая `--retry-interrupted`,
+и печатает `RecoveryReport` (`confirmed`/`interrupted`/`cancelled`/`retried`).
 
 ## 6. Журналы и сводка
 
@@ -158,13 +165,16 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | слишком длинный вход | отказ без повторов | `input_too_long` |
 | невалидный JSON ответа | отказ без повторов | `invalid_model_response` |
 | неверная ссылка evidence | отказ без повторов | `invalid_evidence` |
-| несовместимая схема признаков | `check_artifact` отклоняет; встроенные анализаторы её пока не вызывают | `feature_schema_mismatch` |
-| устаревший ML-артефакт | `check_artifact` отклоняет; встроенные анализаторы её пока не вызывают | `stale_artifact` |
+| несовместимая схема признаков | `CheckedArtifactAnalyzer` проверяет манифест перед запуском и отклоняет | `feature_schema_mismatch` |
+| устаревший ML-артефакт | `CheckedArtifactAnalyzer` проверяет манифест перед запуском и отклоняет | `stale_artifact` |
 
-Предел входа (`input_too_long`) включается только явной передачей `max_chars`
-в анализатор: `Settings.input_max_chars` задаёт значение, но встроенная
-регистрация его не прокидывает. Проверка артефактов (`artifacts.py`) на этапе А
-покрыта тестами, но ещё не подключена к конвейеру заданий.
+Предел входа (`input_too_long`) включён во встроенную регистрацию:
+`build_registry` передаёт `Settings.input_max_chars` в `RequirementsAnalyzer`
+и `StubFeedbackAnalyzer` (`SCHOOL_LAB_INPUT_MAX_CHARS`). Проверка артефактов
+встроена в конвейер: `build_registry(settings=..., artifacts=...)` оборачивает
+анализатор в `CheckedArtifactAnalyzer`, который перед вызовом сверяет схему
+признаков (`feature_schema_version`) и возраст (`artifact_max_age_days`) по
+манифесту; обе ошибки постоянные и не повторяются.
 
 Политика этапа А — без fallback на baseline: окончательный сбой оставляет job
 `failed`, а диагностический отчёт (`processing_error`, `review_required=true`,
@@ -180,7 +190,8 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
   доверенной рубрике, повтор критерия и `satisfied` без evidence.
 - `score` всегда `None`: модель не может выставить балл или изменить права.
 - При недостатке оснований статус критерия — `insufficient_evidence`,
-  `review_required=true`.
+  `review_required=true`. Пустой `criteria` (рубрика не проверена ни по одному
+  пункту) тоже даёт `review_required=true`, а не «всё в порядке».
 - Анализатор не получает инструментов исполнения кода сдачи и доступа к
   секретам; в журналах и ответах только allowlist полей.
 
@@ -193,8 +204,9 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | по журналу видно проблемный job и причину | `observability.py`, `correlation_id` | `test_lab4_logging.py` |
 | недоступность модели → явный ручной разбор | диагностический отчёт, `review_required` | `test_lab4_ai_failures.py` |
 | недоверенный текст не меняет рубрику и права | `parse_feedback`, `PreparedInput` | `test_lab4_ai_failures.py` |
-| ML: схема признаков и устаревший артефакт | `artifacts.py` | `test_lab4_ml.py` |
+| ML: схема признаков и устаревший артефакт | `artifacts.py`, `CheckedArtifactAnalyzer` в `application.py` | `test_lab4_ml.py`, `test_lab4_pipeline_checks.py` |
 | схема v1 отвергается понятной ошибкой | `SchemaVersionError`, `init-db --reset` | `test_lab4_schema.py` |
+| незавершённая попытка обнаруживается после перезапуска | `recover()` при старте API и `school-lab recover` | `test_lab4_recovery.py`, `test_lab4_cli_recover.py` |
 
 ## 10. Изменения по файлам
 
@@ -205,12 +217,13 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | `job_store.py` | порт попыток, `save_report`/`confirm_attempt`, канонический отчёт, сводка |
 | `sqlite_store.py` | схема v2, триггеры, частичный уникальный индекс, `recover()` |
 | `job_manager.py` | двухфазное выполнение, повторы, `FaultHook`, журналы |
-| `ai.py` | `InputTooLong`, `InvalidEvidence`, критерии и защита от injection |
-| `artifacts.py` | новый модуль: проверка схемы признаков и свежести |
+| `ai.py` | `InputTooLong`, `InvalidEvidence`, критерии и защита от injection, `max_chars` у `RequirementsAnalyzer` |
+| `artifacts.py` | новый модуль: проверка схемы признаков и свежести, `check_from_settings` |
+| `application.py` | `CheckedArtifactAnalyzer`, передача `Settings`/манифестов в `build_registry` |
 | `observability.py` | новый модуль: JSON-журнал по allowlist |
 | `config.py`, `executor.py` | лимит входа и retry-параметры, их `config_hash` |
 | `lab3_service.py`, `lab3_api.py` | `correlation_id`, `attempts`, `is_canonical`, `GET /stats` |
-| `cli.py` | флаги retry, `summary`, `init-db --reset` |
+| `cli.py` | флаги retry (`--retry-interrupted`), `summary`, `recover`, `init-db --reset` |
 
 ## 11. Проверки
 
@@ -220,5 +233,5 @@ uv run ruff check src tests
 uv run mypy
 ```
 
-`pytest` — 451 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
+`pytest` — 460 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
 `ruff` и `mypy --strict` проходят без замечаний.

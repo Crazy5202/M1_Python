@@ -215,6 +215,27 @@
 - Тесты `tests/test_lab4_*.py`, помощники `tests/lab4_helpers.py`, обновление
   тестов ЛР 3 под модель «одна линия — один job».
 
+#### Доработка после проверки (агент)
+
+- `src/school_lab/application.py` — `CheckedArtifactAnalyzer` оборачивает
+  анализатор и перед вызовом проверяет манифест артефакта; `build_registry`,
+  `build_registry_with_limits` и `build_application` принимают `settings` и
+  `artifacts`. Теперь `feature_schema_mismatch` и `stale_artifact` возникают в
+  конвейере, а не только в юнит-тестах.
+- `src/school_lab/artifacts.py` — `check_from_settings` и протокол
+  `ArtifactManifestSource`; проверка берёт `feature_schema_version` и
+  `artifact_max_age_days` из `Settings`.
+- `src/school_lab/ai.py` — `RequirementsAnalyzer(max_chars=...)`; пустой
+  `criteria` в ответе модели теперь даёт `review_required=true`
+  («рубрика не проверена»). `build_registry` передаёт `Settings.input_max_chars`
+  в `requirements` и `stub-feedback`.
+- `src/school_lab/cli.py` — подкоманда `recover` (вызывает
+  `SqliteJobStore.recover` с retry-политикой и печатает `RecoveryReport`) и
+  флаг `--retry-interrupted` в `analyze`/`recover`.
+- Тесты `tests/test_lab4_pipeline_checks.py` (лимит входа и проверка артефакта
+  в конвейере) и `tests/test_lab4_cli_recover.py` (команда `recover` и флаг);
+  исправлены `test_missing_criteria_makes_review_required` и мёртвый ассерт.
+
 #### Что выполнено самостоятельно
 
 - Выбор варианта представления попыток: устойчивый `job_id` по линии анализа
@@ -226,7 +247,9 @@
 - Отказ от миграции v1→v2: старая БД отвергается понятной ошибкой.
 - Политика повторов по умолчанию: только недоступность/тайм-аут модели, три
   попытки; тайм-аут задания, внутренняя ошибка и прерывание — по флагам
-  (для `retry_interrupted` CLI-флага нет, значение задаётся программно).
+  (`--retry-interrupted` доступен в `analyze` и `recover`).
+- Восстановление незавершённых попыток вынесено в CLI-команду `recover`, чтобы
+  требование «после перезапуска обнаружьте попытку» выполнялось и без HTTP API.
 - Проверка сценариев остановки, чтение отчёта и корректировка формулировок.
 
 ### Ограничения
@@ -243,4 +266,7 @@
   же `job_id`. Это заметно поменяло тесты ЛР 3 (`submission_variant`).
 - Fallback на локальный baseline не реализован: окончательный сбой требует
   ручного разбора в соответствии с выбранным вариантом приёмки.
+- Проверка артефакта включается только при явной передаче манифеста в
+  `build_registry(artifacts=...)`: реестр по умолчанию (`artifacts=None`)
+  артефакт не проверяет, потому что реального обученного артефакта в этапе А нет.
 - `tracemalloc` показывает память Python-объектов, а не полный RSS.
