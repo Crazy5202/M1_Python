@@ -12,3 +12,8 @@ launch_opencode.sh
 docs
 .coverage
 reports/lab2/mlruns/
+
+data/lab3/*.db
+data/lab3/*.db-wal
+data/lab3/*.db-shm
+data/lab3/auth.json

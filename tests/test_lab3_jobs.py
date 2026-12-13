@@ -127,6 +127,7 @@ def test_job_error_codes_are_distinct() -> None:
         JobErrorCode.QUEUE_FULL,
         JobErrorCode.JOB_TIMEOUT,
         JobErrorCode.CANCELLED,
+        JobErrorCode.INTERRUPTED,
         JobErrorCode.MODEL_TIMEOUT,
         JobErrorCode.MODEL_UNAVAILABLE,
         JobErrorCode.INVALID_MODEL_RESPONSE,
@@ -134,7 +135,7 @@ def test_job_error_codes_are_distinct() -> None:
         JobErrorCode.INTERNAL_ERROR,
     }
 
-    assert len(codes) == 8
+    assert len(codes) == 9
     error = JobError(JobErrorCode.MODEL_TIMEOUT, "медленно")
     assert error.to_dict() == {"code": "model_timeout", "message": "медленно"}
     assert isinstance(JobQueueFull("полно"), JobError)
@@ -170,3 +171,37 @@ def test_job_request_keeps_execution_inputs(submission, assignment) -> None:
     assert request.spec == spec
     assert request.submission is submission
     assert stable_hash(request.spec.config_hash) == stable_hash(spec.config_hash)
+
+
+def test_running_job_can_be_interrupted_after_restart(submission, assignment) -> None:
+    context = AnalysisContext(assignment=assignment)
+    job = new_job(_spec(submission, context), sequence=1, created_at="2026-12-13T00:00:00+00:00")
+
+    running = job.transition(JobStatus.RUNNING, at="2026-12-13T00:00:01+00:00")
+    interrupted = running.transition(
+        JobStatus.INTERRUPTED,
+        at="2026-12-13T00:00:02+00:00",
+        error_code=JobErrorCode.INTERRUPTED.value,
+        error_message="Процесс остановлен во время выполнения",
+    )
+
+    assert interrupted.status is JobStatus.INTERRUPTED
+    assert interrupted.error_code == "interrupted"
+    assert interrupted.finished_at == "2026-12-13T00:00:02+00:00"
+    with pytest.raises(ValueError, match="Недопустимый переход"):
+        job.transition(JobStatus.INTERRUPTED)
+
+
+def test_new_job_accepts_attempt_and_idempotency_key(submission, assignment) -> None:
+    context = AnalysisContext(assignment=assignment)
+    job = new_job(
+        _spec(submission, context),
+        sequence=1,
+        created_at="2026-12-13T00:00:00+00:00",
+        attempt_no=2,
+        idempotency_key="key-2",
+    )
+
+    assert job.attempt_no == 2
+    assert job.idempotency_key == "key-2"
+    assert job.to_dict()["idempotency_key"] == "key-2"

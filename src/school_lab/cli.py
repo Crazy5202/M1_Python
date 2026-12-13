@@ -172,6 +172,115 @@ async def _analyze_jobs(
     return 1 if failures or rejected else 0
 
 
+def _init_db(args: argparse.Namespace) -> int:
+    """Создать схему и загрузить сдачи/задания в SQLite (идемпотентно)."""
+    from .sqlite_store import SqliteDatabase, SqliteSubmissionRepository
+
+    database = SqliteDatabase(args.db)
+    repository = SqliteSubmissionRepository(database)
+    accepted = duplicates = 0
+    for assignment in _load_assignments(Path(args.assignments)):
+        repository.save_assignment(assignment)
+    for submission in _load_submissions(Path(args.source)):
+        existing = repository.get(submission.submission_id)
+        if existing is not None:
+            duplicates += 1
+            continue
+        repository.add(submission)
+        accepted += 1
+    database.close()
+    _print_json(
+        {
+            "db": str(args.db),
+            "accepted": accepted,
+            "duplicates": duplicates,
+        }
+    )
+    return 0
+
+
+def _load_assignments(path: Path) -> list[Assignment]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise ValueError("Файл заданий должен содержать массив")
+    from .parser import parse_assignment
+
+    return [parse_assignment(item) for item in raw]
+
+
+def _load_submissions(path: Path) -> list[Submission]:
+    result: list[Submission] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        result.append(parse_submission(decode_json(line)))
+    return result
+
+
+def _add_user(args: argparse.Namespace) -> int:
+    """Выпустить непрозрачный токен и записать его в локальный конфиг."""
+    from .lab3_auth import Principal, issue_token, load_tokens, write_auth_config
+
+    assignment_ids = tuple(args.assignment or ())
+    principal = Principal(
+        user_id=args.user_id,
+        role=args.role,
+        student_id=args.student_id,
+        assignment_ids=assignment_ids,
+    )
+    config = Path(args.auth_config)
+    tokens = load_tokens(config) if config.exists() else {}
+    token = issue_token()
+    tokens[token] = principal
+    write_auth_config(config, tokens.items())
+    # Токен выводится один раз в stdout; в БД и логи он не попадает.
+    _print_json(
+        {
+            "user_id": principal.user_id,
+            "role": principal.role,
+            "token": token,
+            "auth_config": str(config),
+        }
+    )
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    """Запустить HTTP API; uvicorn импортируется лениво как extra-зависимость."""
+    try:
+        import uvicorn  # type: ignore[import-not-found]
+    except ImportError as exc:  # pragma: no cover - зависит от окружения
+        raise ValueError("Установите extra-группу api: uv sync --extra api") from exc
+
+    app = _build_app(args)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def _build_app(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    from .application import build_registry_with_limits
+    from .config import Settings
+    from .lab3_api import build_runtime, create_app
+    from .lab3_auth import TokenAuthenticator
+
+    settings = Settings.from_env()
+    assignments = {item.assignment_id: item for item in _load_assignments(Path(args.assignments))}
+    registry = build_registry_with_limits(
+        model_concurrency_limit=args.concurrency,
+        batch_size=args.batch_size,
+    )
+    authenticator = TokenAuthenticator.from_file(args.auth_config)
+    runtime = build_runtime(
+        db_path=args.db,
+        assignments=assignments,
+        registry=registry,
+        authenticator=authenticator,
+        settings=settings,
+        provenance={"mode": settings.mode.value},
+    )
+    return create_app(runtime)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="school-lab")
     subparsers = parser.add_subparsers(
@@ -291,6 +400,53 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.set_defaults(handler=_analyze)
 
     register_subcommands(subparsers)
+
+    init_db_parser = subparsers.add_parser(
+        "init-db",
+        help="Создать SQLite-схему и загрузить сдачи и задания",
+    )
+    init_db_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к файлу SQLite")
+    init_db_parser.add_argument(
+        "--source", default="data/submissions.jsonl", help="JSONL со сдачами"
+    )
+    init_db_parser.add_argument(
+        "--assignments", default="data/assignments.json", help="JSON с заданиями"
+    )
+    init_db_parser.set_defaults(handler=_init_db)
+
+    add_user_parser = subparsers.add_parser(
+        "add-user",
+        help="Выпустить токен и записать его в локальный auth-конфиг",
+    )
+    add_user_parser.add_argument("--role", choices=["student", "teacher"], required=True)
+    add_user_parser.add_argument("--user-id", required=True, help="Идентификатор пользователя")
+    add_user_parser.add_argument("--student-id", default=None, help="student_id для роли student")
+    add_user_parser.add_argument(
+        "--assignment",
+        action="append",
+        default=None,
+        help="assignment_id для роли teacher; можно указать несколько раз",
+    )
+    add_user_parser.add_argument(
+        "--auth-config",
+        default="data/lab3/auth.json",
+        help="Путь к локальному конфигу токенов",
+    )
+    add_user_parser.set_defaults(handler=_add_user)
+
+    serve_parser = subparsers.add_parser("serve", help="Запустить HTTP API этапа Б")
+    serve_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к SQLite")
+    serve_parser.add_argument(
+        "--assignments", default="data/assignments.json", help="JSON с заданиями"
+    )
+    serve_parser.add_argument(
+        "--auth-config", default="data/lab3/auth.json", help="Локальный конфиг токенов"
+    )
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
+    serve_parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    serve_parser.set_defaults(handler=_serve)
 
     return parser
 

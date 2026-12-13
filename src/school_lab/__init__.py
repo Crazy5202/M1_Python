@@ -89,6 +89,15 @@ from .importer import (
     load_assignments,
 )
 from .job_manager import JobManager, error_code_for
+from .job_store import (
+    EnqueueOutcome,
+    IdempotencyConflict,
+    IdempotencyPayload,
+    InMemoryJobStore,
+    JobStore,
+    PendingJob,
+    RecoveryReport,
+)
 from .jobs import (
     AnalysisJob,
     JobError,
@@ -167,10 +176,14 @@ __all__ = [
     "Finding",
     "ImportIssue",
     "ImportResult",
+    "EnqueueOutcome",
     "ImportedSubmission",
+    "InMemoryJobStore",
     "InMemorySource",
     "InMemorySubmissionRepository",
     "InputPreparer",
+    "IdempotencyConflict",
+    "IdempotencyPayload",
     "InvalidModelResponse",
     "JSONLSource",
     "JobError",
@@ -181,6 +194,7 @@ __all__ = [
     "JobRequest",
     "JobSpec",
     "JobStatus",
+    "JobStore",
     "LengthAnalyzer",
     "LimitedModelAdapter",
     "LocalModelStub",
@@ -190,7 +204,9 @@ __all__ = [
     "ModelFeedback",
     "ModelUnavailable",
     "PreparedInput",
+    "PendingJob",
     "PromptInputPreparer",
+    "RecoveryReport",
     "RejectedJob",
     "RequirementsAnalyzer",
     "RubricFeedbackBuilder",

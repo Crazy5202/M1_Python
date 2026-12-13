@@ -1,0 +1,100 @@
+{
+  "dataset": {
+    "submissions": 18,
+    "analyzers": [
+      "length",
+      "sleep-bench"
+    ],
+    "fail_every": 7,
+    "repeats": 3
+  },
+  "modes": {
+    "sequential": {
+      "median_wall_s": 0.369212,
+      "median_throughput_jobs_s": 97.504834,
+      "median_errors": 6,
+      "runs": [
+        {
+          "mode": "sequential",
+          "concurrency_limit": 1,
+          "queue_limit": 32,
+          "jobs": 36,
+          "wall_s": 0.374755,
+          "throughput_jobs_s": 96.062653,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 1
+        },
+        {
+          "mode": "sequential",
+          "concurrency_limit": 1,
+          "queue_limit": 32,
+          "jobs": 36,
+          "wall_s": 0.366697,
+          "throughput_jobs_s": 98.173747,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 1
+        },
+        {
+          "mode": "sequential",
+          "concurrency_limit": 1,
+          "queue_limit": 32,
+          "jobs": 36,
+          "wall_s": 0.369212,
+          "throughput_jobs_s": 97.504834,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 1
+        }
+      ]
+    },
+    "concurrent": {
+      "median_wall_s": 0.148175,
+      "median_throughput_jobs_s": 242.956223,
+      "median_errors": 6,
+      "runs": [
+        {
+          "mode": "concurrent",
+          "concurrency_limit": 3,
+          "queue_limit": 8,
+          "jobs": 36,
+          "wall_s": 0.152739,
+          "throughput_jobs_s": 235.696215,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 3
+        },
+        {
+          "mode": "concurrent",
+          "concurrency_limit": 3,
+          "queue_limit": 8,
+          "jobs": 36,
+          "wall_s": 0.14193,
+          "throughput_jobs_s": 253.64693,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 3
+        },
+        {
+          "mode": "concurrent",
+          "concurrency_limit": 3,
+          "queue_limit": 8,
+          "jobs": 36,
+          "wall_s": 0.148175,
+          "throughput_jobs_s": 242.956223,
+          "succeeded": 30,
+          "errors": 6,
+          "error_rate": 0.166667,
+          "max_in_flight": 3
+        }
+      ]
+    }
+  },
+  "speedup_sequential_over_concurrent": 2.4917
+}

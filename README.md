@@ -349,15 +349,16 @@ async. Синхронные `Analyzer` и `AnalysisService` не меняютс�
 `AnalysisContext.config_hash()` из ЛР 1; хеш параметров исполнения хранится
 отдельно (`ExecutionConfig.config_hash()`).
 
-Статусы: `queued → running → succeeded | failed | timed_out | cancelled`,
-а также `rejected` для явного отказа в постановке. Переходы проверяются
-`ensure_transition`, поэтому повторное завершение или возврат в `running`
-невозможны. `attempt_no` в этой работе всегда `1`: повторы временных ошибок
-относятся к ЛР 4.
+Статусы: `queued → running → succeeded | failed | timed_out | cancelled |
+interrupted`, а также `rejected` для явного отказа в постановке. Переходы
+проверяются `ensure_transition`, поэтому повторное завершение или возврат в
+`running` невозможны. `interrupted` появляется только после перезапуска
+процесса (этап Б). `attempt_no` растёт при повторном запуске анализа после
+терминальной ошибки — каждая попытка хранится отдельно.
 
 Коды ошибок задания: `queue_full`, `job_timeout`, `cancelled`,
-`model_timeout`, `model_unavailable`, `invalid_model_response`,
-`analysis_error`, `internal_error`.
+`interrupted`, `model_timeout`, `model_unavailable`,
+`invalid_model_response`, `analysis_error`, `internal_error`.
 
 ### Постановка, лимиты и отмена
 
@@ -432,3 +433,114 @@ uv run python scripts/measure_lab3.py \
 расходы и память. Результаты и обоснование выбора исполнителя —
 в `reports/lab_3_report.md`.
 
+
+## Лабораторная 3, этап Б — durable-хранилище и HTTP API
+
+Этап Б добавляет постоянное состояние и сетевой интерфейс, не меняя домен.
+`JobManager` теперь работает через порт `JobStore`: в памяти
+(`InMemoryJobStore` — поведение этапа А) или в SQLite
+(`SqliteJobStore`). Жизненный цикл задания, лимиты и коды ошибок описаны
+один раз, поэтому CLI и API ведут себя одинаково.
+
+### Хранение
+
+SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE`. Схема:
+
+| Таблица | Смысл |
+|---|---|
+| `submissions` | принятая версия сдачи (`payload_json` + `content_hash`) |
+| `assignments` | задания для восстановления `AnalysisContext` |
+| `jobs` | задания, попытки и переходы статусов |
+| `idempotency` | ключ клиента → задание; уникален |
+| `reports` | отчёты анализаторов и provenance |
+| `job_events` | журнал переходов для `GET /jobs/{id}` |
+
+Ограничения закреплены в БД:
+
+- `jobs_succeeded_requires_report` — статус `succeeded` невозможен без
+  строки в `reports`. Отчёт и финальный статус пишутся одной транзакцией,
+  поэтому промежуточного «готово, но без результата» состояния нет.
+- `submissions_no_update` / `submissions_no_delete` — принятая сдача
+  неизменна; `submission_hash` всегда соответствует сохранённому документу.
+- `UNIQUE(submission_id, analyzer_id, config_hash, attempt_no)` — каждая
+  попытка отдельная; `UNIQUE(idempotency_key)` разрешает гонку двух
+  одинаковых постановок.
+
+### Восстановление после перезапуска
+
+При старте приложения `recover()`:
+
+1. `running` без запроса отмены → `interrupted` (код `interrupted`), попытка
+   закрыта, повтора нет;
+2. `running`/`queued` с запросом отмены → `cancelled`;
+3. остальные `queued` подхватываются раннером.
+
+История, отчёты и `submission_hash` читаются из того же файла, поэтому
+после рестарта доступны прошлые результаты, а исходные сдачи не меняются.
+
+### Маршруты
+
+| Метод и путь | Кто | Успех |
+|---|---|---|
+| `GET /health` | без токена | `200` |
+| `POST /submissions` | student | `201` accepted, `200` duplicate |
+| `POST /submissions/{id}/analysis` | student-владелец | `202` первая постановка, `200` replay |
+| `GET /jobs/{id}` | владелец, teacher своего задания | `200` (+ `events`) |
+| `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200` (все попытки) |
+| `POST /jobs/{id}/cancel` | student-владелец | `200` |
+
+Коды ошибок: `401` без/с неверным токеном, `403` для teacher на
+запись/отмену, `404` для чужого и несуществующего объекта (неотличимо),
+`409` для конфликта сдачи и идемпотентности, `422` для обязательных полей,
+`429 queue_full` при переполненной очереди (сдача остаётся в БД).
+`Idempotency-Key` обязателен: без него `422 idempotency_key_required`.
+`analyzer_id` обязателен: без него `422 analyzer_id_required`.
+
+### Аутентификация
+
+Токены — непрозрачные строки из локального `data/lab3/auth.json`:
+`{"<token>": {"user_id": ..., "role": "student|teacher", "student_id": ...,
+"assignment_ids": [...]}}`. Сервер сравнивает их за постоянное время
+(`hmac.compare_digest`). В ответах и в БД токен не появляется.
+`student_id` в теле сдачи не даёт доступа: при несовпадении с токеном —
+`409 student_mismatch`.
+
+### Команды
+
+```bash
+uv sync --extra api                     # fastapi + uvicorn
+uv run school-lab init-db --db data/lab3/app.db \
+  --source data/submissions.jsonl --assignments data/assignments.json
+uv run school-lab add-user --role teacher --user-id teacher-1 \
+  --assignment assignment-01 --auth-config data/lab3/auth.json
+uv run school-lab add-user --role student --user-id student-1 \
+  --student-id student-001 --auth-config data/lab3/auth.json
+uv run school-lab serve --db data/lab3/app.db \
+  --auth-config data/lab3/auth.json --port 8000
+```
+
+`init-db` идемпотентен: повторный запуск не дублирует сдачи. `add-user`
+печатает токен один раз в stdout и дописывает его в конфиг.
+
+### Замеры
+
+```bash
+uv run python scripts/measure_lab3b.py \
+  --output reports/lab3/benchmark_b.json
+```
+
+Сравниваются `sequential` (`concurrency_limit=1`) и `concurrent`
+(`concurrency_limit=3`, `queue_limit=8`) на одинаковых 18 сдачах,
+36 заданиях, каждый седьмой — управляемый сбой. Результаты и вывод — в
+`reports/lab_3_report.md`.
+
+### Ограничения
+
+- Один процесс — один писатель SQLite; горизонтальное масштабирование не
+  поддерживается (нужен внешний брокер).
+- Синхронный `Analyzer` нельзя прервать посреди вызова: отмена освобождает
+  задание, поток дорабатывает в фоне.
+- Внешняя модель может отсутствовать: baseline и stub идут через один
+  `ModelAdapter`, provenance фиксирует версии и `mlflow_run_id` (nullable).
+- Аутентификация учебная: статические токены, без JWT, refresh и ротации.
+- `data/lab3/*.db*` и `data/lab3/auth.json` в `.gitignore`.

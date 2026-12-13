@@ -280,3 +280,209 @@ uv run school-lab analyze --source data/submissions.jsonl \
   --assignment data/assignments.json \
   --concurrency 4 --queue-limit 16 --timeout 5 --executor thread --show-jobs
 ```
+
+---
+
+# Этап Б: durable-состояние и HTTP-интерфейс
+
+## Б.1. Архитектурное решение
+
+Этап А держал задания в списках `JobManager`. Этап Б добавляет SQLite и
+HTTP, поэтому состояние вынесено за порт `JobStore`
+(`src/school_lab/job_store.py`):
+
+```mermaid
+flowchart TB
+    HTTP["FastAPI lab3_api"] --> AUTH["TokenAuthenticator"]
+    HTTP --> SVC["Lab3Service"]
+    SVC --> MANAGER["JobManager"]
+    SVC --> REPO["SqliteSubmissionRepository"]
+    MANAGER --> PORT{{"JobStore (Protocol)"}}
+    PORT --> MEM["InMemoryJobStore"]
+    PORT --> SQL["SqliteJobStore"]
+    SQL --> DB[("SQLite WAL")]
+    RUNNER["JobManager.run_forever"] --> EXEC["Executor (thread)"]
+```
+
+Один и тот же `JobManager` запускает задания и в CLI, и в API. Выбор
+варианта «порт» вместо параллельного слоя обоснован тем, что переходы
+статусов, лимит очереди, отмена и отказы описаны ровно один раз: 60
+тестов этапа А прошли без изменений семантики и остаются регрессом.
+
+Ключевые свойства порта:
+
+- `queued` — задание поставлено, `claim` атомарно переводит в `running`;
+- `finish(status, report=...)` — единственная точка записи отчёта и
+  финального статуса;
+- `recover()` — закрывает задания, которые не пережили перезапуск.
+
+## Б.2. Схема и границы транзакций
+
+| Сценарий | Транзакция |
+|---|---|
+| Приём сдачи | `INSERT` + сравнение `content_hash` → `accepted`/`duplicate`/`conflict` |
+| Постановка анализа | `BEGIN IMMEDIATE`: чтение `idempotency` → `COUNT(queued)` → `MAX(attempt_no)` → `INSERT jobs` → `INSERT idempotency` → событие → `COMMIT` |
+| Claim | один `UPDATE ... WHERE status='queued'` и проверка `rowcount` |
+| Успех | `INSERT reports` → `UPDATE jobs status='succeeded'` → событие, одна транзакция |
+| Ошибка/тайм-аут/отмена | `UPDATE jobs` + событие |
+| Восстановление | по одному заданию в транзакции |
+
+Триггер `jobs_succeeded_requires_report` делает «готово без отчёта»
+невозможным даже при ошибочном коде; тест `test_succeeded_requires_report_trigger`
+проверяет это прямым `UPDATE`. Тест `test_finish_rollback_leaves_job_running`
+имитирует сбой записи и подтверждает, что после отката нет ни отчёта, ни
+статуса `succeeded`: задание остаётся `running` и затем закрывается
+`recover()` как `interrupted`. Это и есть выбранная схема «либо всё, либо
+ничего»: промежуточное состояние существует только внутри транзакции.
+
+## Б.3. Состояние задания при каждом переходе
+
+| Переход | Когда происходит | Запись в БД |
+|---|---|---|
+| `→ queued` | `POST /submissions/{id}/analysis` принят | `jobs` + `idempotency` + `job_events` |
+| `queued → running` | раннер забрал задание (`claim`) | `started_at`, событие `claimed` |
+| `running → succeeded` | анализатор вернул валидный отчёт | `reports` + `finished_at` + событие |
+| `running → failed` | исключение адаптера/модели | `error_code`, `error_message`, событие |
+| `running → timed_out` | `asyncio.timeout` | код `job_timeout`, событие |
+| `running → cancelled` | отмена во время выполнения | код `cancelled`, событие |
+| `running → interrupted` | рестарт процесса без результата | код `interrupted`, событие `process restart` |
+| `queued → cancelled` | отмена до старта | код `cancelled` |
+
+Повторный запуск после ошибки — новый `Idempotency-Key`: создаётся новая
+строка с `attempt_no = MAX + 1`, история прежней попытки сохраняется.
+Повтор того же ключа после ошибки возвращает тот же упавший job (200), а не
+новую попытку — так клиент не теряет историю, если сеть повторила запрос.
+
+## Б.4. Выбранная модель конкурентности
+
+Один процесс, asyncio-супервизор `run_forever` + `ThreadPoolExecutor`
+(`concurrency_limit` потоков). Это то же решение, что и на этапе А, где
+замеры показали преимущество потоков для I/O-bound адаптеров. Дополнительно
+его поддерживает SQLite: один писатель, короткие транзакции, WAL. Запуск
+нескольких процессов uvicorn потребовал бы внешнего брокера, поэтому не
+поддерживается и явно ограничен.
+
+`run_forever` держит окно `concurrency_limit`: сначала снимает завершённые
+задачи, затем добирает `claim_next` до лимита. Именно этот порядок убирает
+гонку «освободился слот, но новые задания не забраны»; тест на 20 заданий
+при `concurrency_limit=3` проверяет, что все 20 доходят до `succeeded`, а
+`max_active` равен 3.
+
+## Б.5. Сценарий приёмки: отмена во время обработки и повторное открытие отчёта
+
+1. `POST /submissions` → 201, сдача сохранена.
+2. `POST /submissions/{id}/analysis` с `Idempotency-Key` → 202, job `queued`.
+3. Раннер забирает job: `queued → running`, событие `claimed`.
+4. `POST /jobs/{id}/cancel` → 200, статус `cancelled`, код `cancelled`;
+   задача `asyncio` отменена, поток исполнителя дорабатывает вызов, но его
+   результат не записывается.
+5. Приложение закрывается и открывается заново на том же файле:
+   `recover()` не находит `running` (задание уже терминально), история и
+   отчёты доступны через `GET /jobs/{id}` и `GET /submissions/{id}/reports`,
+   `payload_json` сдачи не изменился.
+
+Для успешного сценария шаг 4 заменяется ожиданием `succeeded`, затем
+приложение пересоздаётся, и `GET /submissions/{id}/reports` возвращает тот
+же отчёт с `attempt_no`, `job_status` и provenance. Оба сценария закрыты
+тестами `test_cancel_running_job_via_api` и `test_report_survives_restart`.
+
+## Б.6. Идемпотентность
+
+| Ситуация | Ответ |
+|---|---|
+| Новый ключ, очередь не полна | 202, новая строка |
+| Тот же ключ и та же нагрузка | 200, `replayed=true`, новых строк нет |
+| Тот же ключ, другая нагрузка | 409 `idempotency_conflict` |
+| Ключ отсутствует | 422 `idempotency_key_required` |
+| `analyzer_id` отсутствует | 422 `analyzer_id_required` |
+| Очередь полна | 429 `queue_full`, сдача сохранена |
+| Гонка двух постановок | проигравший на `UNIQUE(idempotency_key)` откатывается и читает прежнее задание |
+
+Replay не создаёт ни `jobs`, ни `idempotency`, ни `job_events` — это
+проверяется счётчиками строк в `test_lab3b_idempotency.py`.
+
+## Б.7. Контроль доступа
+
+Правило единое: объект виден, если principal — владелец сдачи или
+преподаватель её `assignment_id`. Иначе ответ 404, как для несуществующего
+объекта, поэтому чужая работа не раскрывается. Матрица:
+
+| Объект | Владелец | Teacher своего задания | Teacher чужого / посторонний |
+|---|---|---|---|
+| `GET /jobs/{id}` | 200 | 200 | 404 |
+| `GET /submissions/{id}/reports` | 200 | 200 | 404 |
+| `POST /jobs/{id}/cancel` | 200 | 403 | 404 |
+| `POST /submissions/{id}/analysis` | 202/200 | 403 | 404 |
+
+Произвольный `student_id` в теле сдачи доступа не даёт: при несовпадении с
+токеном ответ `409 student_mismatch`. Секреты не попадают в ответы: тест
+проверяет отсутствие ключей `token/secret/api_key/password/env` и значений
+токенов, а текст внутреннего сбоя маскируется до имени типа исключения,
+чтобы сообщение провайдера модели не утекло (`test_analyzer_error_reports_failed_without_secret`).
+
+## Б.8. Provenance
+
+Отчёт хранит `analyzer_id`, `analyzer_version`, `config_hash`,
+`config_version`, а сервис добавляет `model_version`, `index_version`,
+`prompt_version` и `mlflow_run_id`. Любое из этих полей может быть `null`:
+внешняя модель не обязательна, baseline и stub используют один контракт
+`ModelAdapter`.
+
+## Б.9. Замеры sequential против concurrent
+
+```bash
+uv run python scripts/measure_lab3b.py --output reports/lab3/benchmark_b.json
+```
+
+Нагрузка одинаковая: 18 сдач × 2 анализатора = 36 заданий, `sleep-bench`
+имитирует внешний вызов, каждый седьмой — управляемый сбой. Три повтора,
+медиана:
+
+| Режим | `concurrency` | `queue_limit` | Wall time, с | Throughput, jobs/s | Ошибок |
+|---|---|---|---|---|---|
+| sequential | 1 | 32 | 0.369 | 97.5 | 6 из 36 |
+| concurrent | 3 | 8 | 0.148 | 243.0 | 6 из 36 |
+
+Наблюдаемое ускорение — 2.49×. Число ошибок одинаково, потому что
+управляемый сбой привязан к позиции задания, а не к режиму. Выигрыш здесь
+ожидаем: все задания I/O-bound (`sleep`), GIL не мешает. Для CPU-bound
+режима этап А уже показал, что потоки проигрывают процессам, и там
+потребовался бы `--executor process`, который в этапе Б не используется.
+
+Ошибка в замере не равна потере: `failed` фиксируется в БД с кодом, а
+остальные задания продолжают выполняться — это и есть `collect-errors`.
+
+## Б.10. Соответствие приёмке
+
+| Требование | Где реализовано | Тест |
+|---|---|---|
+| Сдача, задание и отчёт сохраняются | `sqlite_store.py` | `test_lab3b_store.py` |
+| `succeeded` без отчёта невозможен | триггер + одна транзакция | `test_succeeded_requires_report_trigger`, `test_finish_rollback_leaves_job_running` |
+| После рестарта история видна | `recover()` + чтение из файла | `test_report_survives_restart`, `test_interrupted_job_visible_after_restart` |
+| Незавершённые попытки закрыты однозначно | `running → interrupted` | `test_recover_interrupts_running_and_keeps_queued` |
+| Исходная версия сдачи не меняется | триггеры `submissions_no_update/no_delete` | `test_submission_is_immutable`, `test_submission_payload_is_byte_stable_after_reopen` |
+| Replay того же ключа | `UNIQUE(idempotency_key)` | `test_same_key_same_payload_is_replayed` |
+| Конфликт нагрузки | `_same_payload` | `test_same_key_different_payload_conflicts` |
+| Новая попытка после `failed` | `MAX(attempt_no)+1` | `test_new_key_after_failure_creates_second_attempt` |
+| 20 заданий при лимите 3 | семафор + окно | `test_twenty_jobs_respect_concurrency_limit` |
+| Переполнение очереди | `COUNT(queued)` | `test_queue_limit_rejects_with_429_and_keeps_submission` |
+| Отмена | `task.cancel` + `finish` | `test_cancel_during_execution`, `test_cancel_running_job_via_api` |
+| Тайм-аут | `asyncio.timeout` | `test_timeout_marks_job_timed_out` |
+| Сбой адаптера | `error_code_for` | `test_adapter_error_marks_job_failed` |
+| Чужой отчёт | 404 | `test_foreign_student_gets_404` |
+| Teacher другого задания | 404 | `test_teacher_of_other_assignment_gets_404` |
+| Своя работа | 200 | `test_job_and_reports_readable_by_owner_and_teacher` |
+| Произвольный `student_id` | 409, доступа нет | `test_forged_student_id_does_not_grant_access` |
+| 202 на постановку, 409 на конфликт | `lab3_api.py` | `test_first_launch_is_202_and_replay_is_200`, `test_idempotency_conflict_returns_409` |
+| Секреты не утекают | маскировка + whitelist | `test_responses_contain_no_secrets` |
+| Замеры sequential/concurrent | `scripts/measure_lab3b.py` | `reports/lab3/benchmark_b.json` |
+
+## Б.11. Проверки
+
+```bash
+uv sync --extra api
+uv run pytest                  # 341 passed, 2 skipped (sklearn extra)
+uv run ruff check .            # All checks passed
+uv run mypy                    # Success: no issues found in 44 source files
+uv run python scripts/measure_lab3b.py --output reports/lab3/benchmark_b.json
+```

@@ -22,6 +22,7 @@ class JobStatus(StrEnum):
     FAILED = "failed"
     TIMED_OUT = "timed_out"
     CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"
     REJECTED = "rejected"
 
 
@@ -31,6 +32,7 @@ TERMINAL_STATUSES: frozenset[JobStatus] = frozenset(
         JobStatus.FAILED,
         JobStatus.TIMED_OUT,
         JobStatus.CANCELLED,
+        JobStatus.INTERRUPTED,
         JobStatus.REJECTED,
     }
 )
@@ -43,12 +45,14 @@ _ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.FAILED,
             JobStatus.TIMED_OUT,
             JobStatus.CANCELLED,
+            JobStatus.INTERRUPTED,
         }
     ),
     JobStatus.SUCCEEDED: frozenset(),
     JobStatus.FAILED: frozenset(),
     JobStatus.TIMED_OUT: frozenset(),
     JobStatus.CANCELLED: frozenset(),
+    JobStatus.INTERRUPTED: frozenset(),
     JobStatus.REJECTED: frozenset(),
 }
 
@@ -59,6 +63,7 @@ class JobErrorCode(StrEnum):
     QUEUE_FULL = "queue_full"
     JOB_TIMEOUT = "job_timeout"
     CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"
     MODEL_TIMEOUT = "model_timeout"
     MODEL_UNAVAILABLE = "model_unavailable"
     INVALID_MODEL_RESPONSE = "invalid_model_response"
@@ -151,6 +156,7 @@ class AnalysisJob:
     finished_at: str | None = None
     error_code: str | None = None
     error_message: str | None = None
+    idempotency_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.job_id.strip():
@@ -197,6 +203,7 @@ class AnalysisJob:
             "batch_size": self.batch_size,
             "error_code": self.error_code,
             "error_message": self.error_message,
+            "idempotency_key": self.idempotency_key,
         }
 
 
@@ -247,6 +254,8 @@ def new_job(
     created_at: str,
     batch_id: str | None = None,
     batch_size: int = 1,
+    attempt_no: int = 1,
+    idempotency_key: str | None = None,
 ) -> AnalysisJob:
     return AnalysisJob(
         job_id=str(uuid4()),
@@ -255,11 +264,12 @@ def new_job(
         analyzer_id=spec.analyzer_id,
         config_hash=spec.config_hash,
         status=JobStatus.QUEUED,
-        attempt_no=1,
+        attempt_no=attempt_no,
         created_at=created_at,
         sequence=sequence,
         batch_id=batch_id,
         batch_size=batch_size,
+        idempotency_key=idempotency_key,
     )
 
 

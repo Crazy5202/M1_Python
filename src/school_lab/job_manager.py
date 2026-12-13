@@ -1,3 +1,14 @@
+"""Постановка заданий и их выполнение через порт `JobStore`.
+
+`submit` только регистрирует задание с проверкой лимита очереди, а
+`run_pending`/`run_stream` выполняют его в исполнителе с тайм-аутом и
+поддержкой отмены. Отказ переполненной очереди не удаляет сдачу из
+репозитория: задание просто не создаётся.
+
+Хранение состояния вынесено в `JobStore`, поэтому один и тот же жизненный
+цикл работает и на памяти (CLI, тесты), и на SQLite (HTTP API этапа Б).
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -6,9 +17,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from .ai import InvalidModelResponse
-from .analysis import AnalysisContext, AnalysisFailure, AnalysisReport
+from .analysis import AnalysisContext, AnalysisFailure
 from .executor import ExecutionConfig, Executor
+from .job_store import (
+    EnqueueOutcome,
+    IdempotencyConflict,
+    IdempotencyPayload,
+    InMemoryJobStore,
+    JobStore,
+    PendingJob,
+)
 from .jobs import (
+    TERMINAL_STATUSES,
     AnalysisJob,
     JobError,
     JobErrorCode,
@@ -28,35 +48,18 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-@dataclass(frozen=True, slots=True)
-class PendingJob:
-    """Поставленное, но ещё не запущенное задание."""
-
-    job: AnalysisJob
-    request: JobRequest
-
-
 @dataclass(slots=True)
 class JobManager:
-    """Постановка заданий отделена от их выполнения.
-
-    `submit` только регистрирует задание с проверкой лимита очереди, а
-    `run_pending` выполняет его в исполнителе с тайм-аутом и поддержкой
-    отмены. Отказ переполненной очереди не удаляет сдачу из репозитория.
-    """
+    """Постановка заданий отделена от их выполнения; состояние — в `JobStore`."""
 
     config: ExecutionConfig
     registry: AnalyzerRegistry
     registry_factory: str | None = None
-    _pending: list[PendingJob] = field(default_factory=list)
-    _jobs: list[AnalysisJob] = field(default_factory=list)
-    _rejected: list[RejectedJob] = field(default_factory=list)
-    _reports: dict[str, AnalysisReport] = field(default_factory=dict)
-    _sequence: int = 0
+    store: JobStore = field(default_factory=InMemoryJobStore)
     _executor: Executor | None = None
     _tasks: dict[str, asyncio.Task[JobOutcome]] = field(default_factory=dict)
     _max_in_flight: int = 0
-    _batch_positions: dict[str, int] = field(default_factory=dict)
+    _wake: asyncio.Event | None = None
 
     # --- постановка -----------------------------------------------------
     def submit(
@@ -66,44 +69,79 @@ class JobManager:
         analyzer_id: str,
     ) -> AnalysisJob:
         spec = JobSpec.for_submission(submission, context, analyzer_id)
-        if len(self._pending) >= self.config.queue_limit:
-            message = (
-                f"Очередь заполнена ({self.config.queue_limit}); "
-                "задание не создано, сдача сохранена"
+        job = new_job(
+            spec,
+            sequence=0,
+            created_at=_now(),
+            batch_size=self.config.batch_size,
+        )
+        request = JobRequest(spec=spec, submission=submission, context=context)
+        try:
+            outcome = self.store.enqueue(
+                job,
+                request,
+                queue_limit=self.config.queue_limit,
+                batch_size=self.config.batch_size,
             )
-            self._rejected.append(
+        except JobQueueFull as exc:
+            self.store.record_rejected(
                 RejectedJob(
                     submission_id=spec.submission_id,
                     analyzer_id=spec.analyzer_id,
                     code=JobErrorCode.QUEUE_FULL.value,
-                    message=message,
-                    sequence=self._sequence,
+                    message=exc.message,
                 )
             )
-            self._sequence += 1
-            raise JobQueueFull(message)
+            raise
+        return outcome.job
 
-        self._sequence += 1
-        batch_id: str | None = None
-        batch_size = self.config.batch_size
-        if batch_size > 1:
-            index = self._batch_positions.get(spec.submission_id, 0)
-            self._batch_positions[spec.submission_id] = index + 1
-            batch_id = f"{spec.submission_id}:batch-{index // batch_size}"
+    def submit_idempotent(
+        self,
+        submission: Submission,
+        context: AnalysisContext,
+        analyzer_id: str,
+        *,
+        idempotency_key: str,
+    ) -> EnqueueOutcome:
+        """Поставить задание с дедупликацией по ключу клиента.
+
+        Повтор ключа с той же нагрузкой возвращает прежнее задание
+        (``replayed=True``); другая нагрузка поднимает `IdempotencyConflict`.
+        """
+        spec = JobSpec.for_submission(submission, context, analyzer_id)
         job = new_job(
             spec,
-            sequence=self._sequence,
+            sequence=0,
             created_at=_now(),
-            batch_id=batch_id,
-            batch_size=batch_size,
+            batch_size=self.config.batch_size,
+            idempotency_key=idempotency_key,
         )
-        self._jobs.append(job)
-        self._pending.append(
-            PendingJob(
-                job=job, request=JobRequest(spec=spec, submission=submission, context=context)
+        request = JobRequest(spec=spec, submission=submission, context=context)
+        payload = IdempotencyPayload(
+            idempotency_key=idempotency_key,
+            submission_id=spec.submission_id,
+            submission_hash=spec.submission_hash,
+            analyzer_id=spec.analyzer_id,
+            config_hash=spec.config_hash,
+        )
+        try:
+            return self.store.enqueue(
+                job,
+                request,
+                queue_limit=self.config.queue_limit,
+                batch_size=self.config.batch_size,
+                idempotency=payload,
             )
-        )
-        return job
+        except JobQueueFull as exc:
+            self.store.record_rejected(
+                RejectedJob(
+                    submission_id=spec.submission_id,
+                    analyzer_id=spec.analyzer_id,
+                    code=JobErrorCode.QUEUE_FULL.value,
+                    message=exc.message,
+                )
+            )
+            raise
 
     def submit_many(
         self,
@@ -124,46 +162,31 @@ class JobManager:
 
     # --- отмена ---------------------------------------------------------
     def cancel(self, job_id: str) -> bool:
-        """Отменить задание до старта. Запущенные отменяются через task.cancel."""
-        for index, pending in enumerate(self._pending):
-            if pending.job.job_id != job_id:
-                continue
-            del self._pending[index]
-            self._update(
-                job_id,
-                JobStatus.CANCELLED,
-                error_code=JobErrorCode.CANCELLED.value,
-                error_message="Задание отменено до старта",
-            )
-            return True
+        """Отменить задание: ждущее — сразу, выполняющееся — через task.cancel.
+
+        Статус выполняющегося задания фиксируется сразу: поток исполнителя
+        прервать нельзя, но задание уже не считается активным, а его
+        результат будет проигнорирован.
+        """
+        job = self.store.find(job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            return False
         task = self._tasks.get(job_id)
         if task is not None and not task.done():
             task.cancel()
-            if self.job(job_id).status is JobStatus.QUEUED:
-                self._update(
+            current = self.store.find(job_id)
+            if current is not None and current.status is JobStatus.RUNNING:
+                self.store.finish(
                     job_id,
                     JobStatus.CANCELLED,
                     error_code=JobErrorCode.CANCELLED.value,
-                    error_message="Задание отменено до старта",
+                    error_message="Задание отменено во время выполнения",
                 )
             return True
-        for job in self._jobs:
-            if job.job_id == job_id and job.status is JobStatus.QUEUED:
-                self._update(
-                    job_id,
-                    JobStatus.CANCELLED,
-                    error_code=JobErrorCode.CANCELLED.value,
-                    error_message="Задание отменено до старта",
-                )
-                return True
-        return False
+        return self.store.request_cancel(job_id)
 
     def cancel_pending(self) -> int:
-        count = 0
-        for pending in list(self._pending):
-            if self.cancel(pending.job.job_id):
-                count += 1
-        return count
+        return self.store.cancel_all_pending()
 
     # --- выполнение -----------------------------------------------------
     def _ensure_runtime(self) -> Executor:
@@ -178,8 +201,7 @@ class JobManager:
     async def run_pending(self) -> tuple[JobOutcome, ...]:
         """Выполнить все поставленные задания, соблюдая лимиты и тайм-ауты."""
         executor = self._ensure_runtime()
-        pending = list(self._pending)
-        self._pending.clear()
+        pending = self.store.take_all_pending()
         gate = asyncio.Semaphore(self.config.concurrency_limit)
 
         async def guarded(item: PendingJob) -> JobOutcome:
@@ -208,10 +230,10 @@ class JobManager:
             if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
         ]
         for item in pending:
-            job = self.job(item.job.job_id)
+            job = self.store.get(item.job.job_id)
             if job.status is not JobStatus.QUEUED:
                 continue
-            self._update(
+            self.store.finish(
                 item.job.job_id,
                 JobStatus.CANCELLED,
                 error_code=JobErrorCode.CANCELLED.value,
@@ -220,7 +242,9 @@ class JobManager:
         if failures and self.config.fail_fast:
             raise failures[0]
         return tuple(
-            JobOutcome(job=self.job(item.job.job_id), report=self._reports.get(item.job.job_id))
+            JobOutcome(
+                job=self.store.get(item.job.job_id), report=self.store.report(item.job.job_id)
+            )
             for item in pending
         )
 
@@ -272,9 +296,10 @@ class JobManager:
                     if failure is not None and self.config.fail_fast:
                         raise failure
                 job = self.submit(submission, context, analyzer_id)
-                pending = self._pending.pop()
-                assert pending.job.job_id == job.job_id
-                launch(pending)
+                item = self.store.take(job.job_id)
+                if item is None:
+                    continue
+                launch(item)
             while active:
                 failure = await drain_one()
                 if failure is not None and self.config.fail_fast:
@@ -295,17 +320,92 @@ class JobManager:
         self._cancel_still_queued()
         return self.outcomes()
 
+    async def run_forever(self) -> None:
+        """Фоновый цикл: забирать поставленные задания, пока менеджер не остановлен.
+
+        Используется HTTP-сервисом. Окно ограничено ``concurrency_limit``,
+        ожидание прерывается ``wake()``, поэтому новые постановки не
+        задерживаются на таймере.
+        """
+        executor = self._ensure_runtime()
+        wake = asyncio.Event()
+        self._wake = wake
+        gate = asyncio.Semaphore(self.config.concurrency_limit)
+        active: dict[asyncio.Task[JobOutcome], str] = {}
+
+        async def guarded(item: PendingJob) -> JobOutcome:
+            async with gate:
+                return await self._execute(item, executor)
+
+        def launch(item: PendingJob) -> None:
+            task = asyncio.create_task(guarded(item))
+            self._tasks[item.job.job_id] = task
+            active[task] = item.job.job_id
+            self._max_in_flight = max(self._max_in_flight, len(active))
+
+        try:
+            while True:
+                self._cancel_requested_running()
+                for task in [task for task in active if task.done()]:
+                    job_id = active.pop(task)
+                    self._tasks.pop(job_id, None)
+                    task_result(task)
+                while len(active) < self.config.concurrency_limit:
+                    item = self.store.claim_next()
+                    if item is None:
+                        break
+                    launch(item)
+                wake.clear()
+                if active:
+                    waiter = asyncio.create_task(wake.wait())
+                    await asyncio.wait(
+                        [*active, waiter],
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if not waiter.done():
+                        waiter.cancel()
+                else:
+                    await wake.wait()
+        finally:
+            for task in list(active):
+                task.cancel()
+            if active:
+                await asyncio.gather(*active, return_exceptions=True)
+            active.clear()
+            self._tasks.clear()
+            self._wake = None
+
+    def _cancel_requested_running(self) -> None:
+        """Применить отмены, запрошенные для уже забранных заданий."""
+        for job_id in self.store.consume_cancel_requests():
+            task = self._tasks.get(job_id)
+            if task is not None and not task.done():
+                task.cancel()
+                continue
+            job = self.store.find(job_id)
+            if job is None:
+                continue
+            if job.status is JobStatus.QUEUED:
+                self.store.cancel_pending(job_id)
+            elif job.status is JobStatus.RUNNING:
+                self.store.finish(
+                    job_id,
+                    JobStatus.CANCELLED,
+                    error_code=JobErrorCode.CANCELLED.value,
+                    error_message="Задание отменено во время выполнения",
+                )
+
+    def wake(self) -> None:
+        """Разбудить `run_forever` после новой постановки или отмены."""
+        if self._wake is not None:
+            self._wake.set()
+
     def _cancel_still_queued(self) -> None:
         """Закрыть задания, отменённые до входа в исполнитель."""
-        for job in self.snapshot():
+        for job in self.store.snapshot():
             if job.status is not JobStatus.QUEUED:
                 continue
-            self._update(
-                job.job_id,
-                JobStatus.CANCELLED,
-                error_code=JobErrorCode.CANCELLED.value,
-                error_message="Задание отменено до старта",
-            )
+            self.store.request_cancel(job.job_id)
 
     async def _execute(
         self,
@@ -313,8 +413,16 @@ class JobManager:
         executor: Executor,
     ) -> JobOutcome:
         job_id = item.job.job_id
+        current = self.store.find(job_id)
+        if current is None:
+            return JobOutcome(job=item.job)
+        if current.status is JobStatus.QUEUED:
+            current = self.store.claim(job_id)
+            if current is None:
+                return JobOutcome(job=self.store.get(job_id))
+        elif current.status is not JobStatus.RUNNING:
+            return JobOutcome(job=current, report=self.store.report(job_id))
         try:
-            self._update(job_id, JobStatus.RUNNING)
             async with asyncio.timeout(self.config.timeout_s):
                 report = await executor.run(
                     item.request.spec.analyzer_id,
@@ -322,7 +430,7 @@ class JobManager:
                     item.request.context,
                 )
         except TimeoutError:
-            job = self._update(
+            job = self.store.finish(
                 job_id,
                 JobStatus.TIMED_OUT,
                 error_code=JobErrorCode.JOB_TIMEOUT.value,
@@ -330,15 +438,17 @@ class JobManager:
             )
             return JobOutcome(job=job)
         except asyncio.CancelledError:
-            self._update(
-                job_id,
-                JobStatus.CANCELLED,
-                error_code=JobErrorCode.CANCELLED.value,
-                error_message="Задание отменено во время выполнения",
-            )
+            current_job = self.store.find(job_id)
+            if current_job is not None and current_job.status not in TERMINAL_STATUSES:
+                self.store.finish(
+                    job_id,
+                    JobStatus.CANCELLED,
+                    error_code=JobErrorCode.CANCELLED.value,
+                    error_message="Задание отменено во время выполнения",
+                )
             raise
         except JobError as exc:
-            job = self._update(
+            job = self.store.finish(
                 job_id,
                 JobStatus.FAILED,
                 error_code=exc.code.value,
@@ -348,64 +458,38 @@ class JobManager:
                 raise
             return JobOutcome(job=job)
         except Exception as exc:  # noqa: BLE001 - сбой изолируется в задании
-            job = self._update(
+            code = error_code_for(exc)
+            job = self.store.finish(
                 job_id,
                 JobStatus.FAILED,
-                error_code=error_code_for(exc),
-                error_message=str(exc) or type(exc).__name__,
+                error_code=code,
+                error_message=_public_message(code, exc),
             )
             if self.config.fail_fast:
                 raise
             return JobOutcome(job=job)
-        job = self._update(job_id, JobStatus.SUCCEEDED)
-        self._reports[job_id] = report
+        job = self.store.finish(job_id, JobStatus.SUCCEEDED, report=report)
         return JobOutcome(job=job, report=report)
-
-    def _update(
-        self,
-        job_id: str,
-        status: JobStatus,
-        *,
-        error_code: str | None = None,
-        error_message: str | None = None,
-    ) -> AnalysisJob:
-        current = self.job(job_id)
-        updated = current.transition(
-            status,
-            error_code=error_code,
-            error_message=error_message,
-        )
-        self._jobs = [updated if job.job_id == job_id else job for job in self._jobs]
-        return updated
 
     # --- доступ ---------------------------------------------------------
     def job(self, job_id: str) -> AnalysisJob:
-        for job in self._jobs:
-            if job.job_id == job_id:
-                return job
-        raise KeyError(job_id)
+        return self.store.get(job_id)
 
     def snapshot(self) -> tuple[AnalysisJob, ...]:
-        return tuple(sorted(self._jobs, key=lambda job: job.sequence))
+        return self.store.snapshot()
 
     def rejected(self) -> tuple[RejectedJob, ...]:
-        return tuple(self._rejected)
+        return self.store.rejected()
 
     def outcomes(self) -> tuple[JobOutcome, ...]:
-        return tuple(
-            JobOutcome(job=job, report=self._reports.get(job.job_id)) for job in self.snapshot()
-        )
+        return self.store.outcomes()
 
     def counts(self) -> dict[str, int]:
-        counts = {status.value: 0 for status in JobStatus}
-        counts[JobStatus.REJECTED.value] = len(self._rejected)
-        for job in self._jobs:
-            counts[job.status.value] += 1
-        return counts
+        return self.store.counts()
 
     @property
     def pending_count(self) -> int:
-        return len(self._pending)
+        return self.store.pending_count()
 
     @property
     def max_in_flight(self) -> int:
@@ -434,6 +518,17 @@ class JobManager:
             await asyncio.to_thread(executor.shutdown)
 
 
+def task_result(task: asyncio.Task[JobOutcome]) -> BaseException | None:
+    """Забрать исключение завершённой задачи, не поднимая его наружу."""
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        return None
+    except BaseException as exc:  # noqa: BLE001 - ошибка задания
+        return exc
+    return None
+
+
 def error_code_for(exc: BaseException) -> str:
     """Сопоставить исключение анализатора устойчивому коду задания."""
     if isinstance(exc, InvalidModelResponse):
@@ -443,4 +538,26 @@ def error_code_for(exc: BaseException) -> str:
     return JobErrorCode.INTERNAL_ERROR.value
 
 
-__all__ = ["JobManager", "PendingJob", "error_code_for"]
+def _public_message(code: str, exc: BaseException) -> str:
+    """Текст ошибки, пригодный для ответа API.
+
+    Непредвиденный сбой может содержать секреты провайдера модели в тексте
+    исключения, поэтому наружу отдаётся только тип ошибки.
+    """
+    if code in (
+        JobErrorCode.ANALYSIS_ERROR.value,
+        JobErrorCode.INVALID_MODEL_RESPONSE.value,
+        JobErrorCode.MODEL_UNAVAILABLE.value,
+        JobErrorCode.MODEL_TIMEOUT.value,
+    ):
+        return str(exc) or type(exc).__name__
+    return f"Внутренняя ошибка выполнения: {type(exc).__name__}"
+
+
+__all__ = [
+    "EnqueueOutcome",
+    "IdempotencyConflict",
+    "JobManager",
+    "PendingJob",
+    "error_code_for",
+]

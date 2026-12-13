@@ -11,11 +11,10 @@
       },
       "models": {
         "deepseek-4.1-flash": {
-          "name": "deepseek-v4.1-flash-1017",
-          "modelID": "deepseek/deepseek-v4.1-flash-1017"
+          "modelID": "deepseek/deepseek-v4.1-flash-1017",
+          "limit": { "context": 400000}
         },
         "glm-5.3-flash": {
-          "name": "glm-5.3-flash",
           "modelID": "z-ai/glm-5.3-flash"
         }
       }
@@ -39,6 +38,13 @@
   "permissions": [
     { "action": "read", "resource": "*.env*", "effect": "deny" },
     { "action": "read", "resource": "*.secrets*", "effect": "deny" },
+    { "action": "write", "resource": "*.env*", "effect": "deny" },
+    { "action": "write", "resource": "*.secrets*", "effect": "deny" },
+    { "action": "edit", "resource": "*.env*", "effect": "deny" },
+    { "action": "edit", "resource": "*.secrets*", "effect": "deny" },
+    { "action": "patch", "resource": "*.env*", "effect": "deny" },
+    { "action": "patch", "resource": "*.secrets*", "effect": "deny" },
+
     { "action": "shell", "resource": "*.env*", "effect": "deny" },
     { "action": "shell", "resource": "*.secrets*", "effect": "deny" },
     { "action": "shell", "resource": "*git *", "effect": "deny" },
