@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .ai import (
     BatchConfig,
+    HttpModelAdapter,
     LimitedModelAdapter,
     LocalModelStub,
     ModelAdapter,
@@ -23,7 +24,7 @@ from .artifacts import (
     ArtifactManifestSource,
     check_from_settings,
 )
-from .config import Settings
+from .config import ModelProvider, Settings
 from .models import Submission
 from .registry import AnalyzerRegistry
 from .repository import InMemorySubmissionRepository
@@ -71,6 +72,22 @@ class CheckedArtifactAnalyzer:
         return self._inner.analyze(submission, context)
 
 
+def build_model_adapter(settings: Settings) -> ModelAdapter:
+    """Выбрать модельный адаптер по конфигурации.
+
+    `stub` (по умолчанию) не требует сети и работает в релизе; `http`
+    подключает внешний провайдер. Выбор не меняет контракт `ModelAdapter`.
+    """
+    if settings.model_provider is ModelProvider.HTTP:
+        return HttpModelAdapter(
+            settings.model_url,
+            model=settings.model_name,
+            api_key_env=settings.model_api_key_env,
+            timeout_s=settings.model_timeout_s,
+        )
+    return LocalModelStub()
+
+
 def build_registry(
     model: ModelAdapter | None = None,
     *,
@@ -93,7 +110,7 @@ def build_registry(
         "requirements",
         lambda: RequirementsAnalyzer(max_chars=active.input_max_chars),
     )
-    adapter = model or LocalModelStub()
+    adapter = model or build_model_adapter(active)
 
     def feedback() -> Analyzer:
         manifest = manifests.get("stub-feedback")
@@ -127,7 +144,7 @@ def build_registry_with_limits(
 ) -> AnalyzerRegistry:
     """Реестр с ограниченным модельным адаптером для конкурентного запуска."""
     adapter = LimitedModelAdapter(
-        inner or LocalModelStub(),
+        inner or build_model_adapter(settings or Settings()),
         batch=BatchConfig(
             batch_size=batch_size,
             model_concurrency_limit=model_concurrency_limit,

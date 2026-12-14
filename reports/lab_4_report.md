@@ -1,12 +1,18 @@
 # Отчёт по лабораторной работе 4
 
-## «Надёжность интеллектуального сервиса и релиз» — этап А, отказы и восстановление
+## «Надёжность интеллектуального сервиса и релиз» — этапы А и Б
 
 Этап А надстраивает ЛР 3: конвейер заданий получает разделение постоянных и
 временных отказов, ограниченные повторы с backoff и jitter, двухфазную запись
 результата, восстановление после остановки процесса, структурированные журналы
 и сводку. Доменная модель ЛР 1–2 (`Submission`, `Assignment`, `Analyzer`,
 `AnalysisReport`) не менялась.
+
+Этап Б добавляет человеческое решение по отчёту (`TeacherDecision`), защищённый
+маршрут его acceptance, демонстрационный сценарий и релиз: Compose с API,
+SQLite-томом и локальным MLflow, фиксацию артефактов/seed/зависимостей,
+offline-stub по умолчанию и сравнение с результатом ЛР 2 с явным флагом
+возможной регрессии. Траектория — **AI и MLOps**, базовый уровень.
 
 ## 1. Что добавлено
 
@@ -205,7 +211,7 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | недоступность модели → явный ручной разбор | диагностический отчёт, `review_required` | `test_lab4_ai_failures.py` |
 | недоверенный текст не меняет рубрику и права | `parse_feedback`, `PreparedInput` | `test_lab4_ai_failures.py` |
 | ML: схема признаков и устаревший артефакт | `artifacts.py`, `CheckedArtifactAnalyzer` в `application.py` | `test_lab4_ml.py`, `test_lab4_pipeline_checks.py` |
-| схема v1 отвергается понятной ошибкой | `SchemaVersionError`, `init-db --reset` | `test_lab4_schema.py` |
+| схема v1/v2 отвергается понятной ошибкой | `SchemaVersionError`, `init-db --reset` | `test_lab4_schema.py` |
 | незавершённая попытка обнаруживается после перезапуска | `recover()` при старте API и `school-lab recover` | `test_lab4_recovery.py`, `test_lab4_cli_recover.py` |
 
 ## 10. Изменения по файлам
@@ -233,5 +239,125 @@ uv run ruff check src tests
 uv run mypy
 ```
 
-`pytest` — 460 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
-`ruff` и `mypy --strict` проходят без замечаний.
+`pytest` — 494 passed, 2 skipped (ML-тесты ЛР 2 пропускаются, если в окружении
+нет `scikit-learn`). `ruff` и `mypy --strict` проходят без замечаний.
+
+## 12. Этап Б: решение преподавателя
+
+### 12.1 Модель
+
+`TeacherDecision` (`decisions.py`) — отдельная от `AnalysisReport` сущность,
+создаётся только человеком.
+
+| Поле | Смысл |
+|---|---|
+| `decision_id` | идентификатор решения |
+| `report_id` | отчёт, к которому относится решение |
+| `teacher_id` | кто решил (из аутентифицированного principal) |
+| `outcome` | `no_issue` / `needs_clarification` / `policy_violation` |
+| `rationale` | внутреннее обоснование; обязательно для `policy_violation` |
+| `student_feedback` | публичная часть для студента |
+| `created_at` | tz-aware ISO |
+
+Правила и инварианты:
+
+- анализатор не получает доступа к решению и не присваивает `outcome`;
+  `score` никогда не подставляет `rationale`;
+- `policy_violation` с пустым `rationale` отклоняется доменом
+  (`InvalidDecision`), HTTP (`422 invalid_decision`) и `CHECK` в SQLite;
+- решения append-only: `teacher_decisions_no_update` /
+  `teacher_decisions_no_delete`, два решения по одному отчёту — история;
+- схема БД `v3`; старая БД отвергается `SchemaVersionError`.
+
+### 12.2 Доступ
+
+| Маршрут | Кто | Результат |
+|---|---|---|
+| `POST /reports/{id}/decisions` | teacher своего задания | `201`, решение |
+| `GET /reports/{id}/decisions` | teacher своего задания | `200`, история |
+| `GET /submissions/{id}/reports` | владелец, teacher | `decision`: полное или публичное |
+
+Студент в `GET /submissions/{id}/reports` получает `outcome` и
+`student_feedback` последнего решения; `rationale` и `teacher_id` ему не
+отдаются. Чужая сдача и чужое задание неотличимы от отсутствующих (`404`),
+студент на запись решения получает `403`.
+
+### 12.3 Демонстрационный сценарий
+
+`scripts/demo_lab4b.py` выполняет полный сценарий на временной БД:
+
+1. студент отправляет работу и AI-декларацию (`sub-018`, `assignment-03`);
+2. анализ выполняется stub-анализатором `stub-feedback`;
+3. преподаватель читает отчёт и основания;
+4. пустой `rationale` при `policy_violation` отклоняется (`422`);
+5. сохраняется `policy_violation` с обоснованием;
+6. второе решение `needs_clarification` сохраняется как история;
+7. студент получает свой отчёт и публичную обратную связь;
+8. чужой студент и чужой преподаватель получают `404`;
+9. канонический отчёт остаётся один.
+
+Трейс: `reports/lab4/demo_trace.json`.
+
+### 12.4 Релиз
+
+- `Dockerfile` — `python:3.12-slim`, `uv sync --frozen --extra ml`, запуск от
+  непривилегированного пользователя, без секретов в слоях.
+- `compose.yaml` — `api` (том `sqlite-data`, healthcheck `/health`),
+  `mlflow` (SQLite backend-store, том `mlflow-data`) и one-shot `release`;
+  процессы изолированы, SQLite — единственный writer.
+- Провайдер модели: `stub` по умолчанию (без сети). `HttpModelAdapter`
+  включается `SCHOOL_LAB_MODEL_PROVIDER=http`; ключ берётся из переменной,
+  *имя* которой задаёт `SCHOOL_LAB_MODEL_API_KEY_ENV`, и не попадает в логи,
+  ответы и `Settings.provenance()`.
+- `scripts/build_lab4_release.py` → `reports/lab4/release.json`: версия
+  пакета, sha256 `uv.lock` и `pyproject.toml`, хеши корпуса/пар/split, seed
+  `42`, версии схемы, промпта и обработки, манифесты артефактов, режим
+  релиза.
+- `scripts/compare_lab2_regression.py` → `reports/lab4/regression.json`:
+  пересчёт token/TF-IDF/ML на сплите ЛР 2 с теми же порогами; падение
+  `f1_defined` больше `0.02` помечается `regressed`. Без `scikit-learn`
+  ML-часть — `unavailable`, а не падение.
+
+### 12.5 Соответствие приёмке этапа Б
+
+| Требование | Где закрыто | Тесты |
+|---|---|---|
+| `TeacherDecision` отдельно от отчёта | `decisions.py`, схема v3 | `test_lab4b_decisions.py` |
+| анализатор не создаёт решения | нет доступа к хранилищу решений | `test_lab4b_api.py`, `test_lab4b_store.py` |
+| `policy_violation` требует rationale | домен, HTTP, `CHECK` | `test_lab4b_decisions.py`, `test_lab4b_store.py`, `test_lab4b_api.py` |
+| два решения — история, не перезапись | append-only таблица и триггеры | `test_lab4b_store.py`, `test_lab4b_api.py` |
+| чужой не читает отчёт и не решает | `_visible_report`, 404/403 | `test_lab4b_api.py` |
+| разрешённая обратная связь | `public_view` | `test_lab4b_api.py` |
+| Core-решение из CLI | `decide`, `decisions` | `test_lab4b_cli.py` |
+| релиз без сети, провайдер конфигурацией | `stub` по умолчанию, `HttpModelAdapter` | `test_lab4b_release.py` |
+| фиксация артефактов/seed/зависимостей | `release.json` | `scripts/build_lab4_release.py` |
+| возможная регрессия против ЛР 2 | `regression.json`, флаг `regressed` | `scripts/compare_lab2_regression.py` |
+
+### 12.6 Измерения
+
+```bash
+uv run python scripts/demo_lab4b.py
+uv run python scripts/build_lab4_release.py
+uv run python scripts/compare_lab2_regression.py
+```
+
+`compare_lab2_regression.py` на текущем окружении даёт `delta_f1 = 0.0` для
+token и TF-IDF (тот же сплит и пороги), ML — `unavailable`, потому что
+`scikit-learn` не установлен в этом окружении. Это фиксируется как факт, а не
+маскируется: `reports/lab4/regression.json` содержит статус модели.
+
+### 12.7 Известные ограничения этапа Б
+
+- Масштаб учебный: один узел API, один писатель SQLite; горизонтального
+  масштабирования и внешней очереди нет.
+- Модель доступа упрощена: статические токены и роли `student`/`teacher`, без
+  администратора, аудита, JWT и ротации.
+- Безопасного исполнения кода сдачи нет: анализатор не запускает присланный
+  код и не имеет инструментов выполнения.
+- Границы выводов анализатора: `score` может быть `None`, критерии —
+  `insufficient_evidence`, итоговое `outcome` вводит человек; ML-качество
+  измерено на малом синтетическом корпусе.
+- `rationale` — внутреннее обоснование; публикуется только
+  `student_feedback`, поэтому полнота обратной связи зависит от преподавателя.
+- MLflow-часть проверяется локально; в CI без `scikit-learn`/`mlflow`
+  соответствующие шаги помечаются `unavailable`.

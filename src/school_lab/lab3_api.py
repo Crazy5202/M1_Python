@@ -47,6 +47,14 @@ class AnalysisRequest(BaseModel):
     analyzer_id: str
 
 
+class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: str
+    rationale: str = ""
+    student_feedback: str = ""
+
+
 @dataclass(slots=True)
 class Lab3Runtime:
     """Собранные зависимости приложения; удобно подменять в тестах."""
@@ -213,6 +221,34 @@ def create_app(runtime: Lab3Runtime) -> FastAPI:
         principal = _principal(runtime, request)
         return runtime.service.cancel(job_id, principal)
 
+    @app.post("/reports/{report_id}/decisions")
+    async def post_decision(report_id: str, request: Request) -> JSONResponse:
+        principal = _principal(runtime, request)
+        raw = await _body(request)
+        if not isinstance(raw, dict):
+            raise ApiError(422, "schema_error", "body", "Ожидается JSON-объект")
+        extra = set(raw) - {"outcome", "rationale", "student_feedback"}
+        if extra:
+            raise ApiError(422, "schema_error", sorted(extra)[0], "Неизвестное поле решения")
+        outcome = raw.get("outcome")
+        if not isinstance(outcome, str):
+            raise ApiError(422, "invalid_decision", "outcome", "Поле outcome обязательно")
+        rationale = raw.get("rationale", "")
+        student_feedback = raw.get("student_feedback", "")
+        decision = runtime.service.decide(
+            report_id,
+            outcome=outcome,
+            rationale=rationale,
+            student_feedback=student_feedback,
+            principal=principal,
+        )
+        return JSONResponse(decision.to_dict(), status_code=201)
+
+    @app.get("/reports/{report_id}/decisions")
+    async def get_decisions(report_id: str, request: Request) -> dict[str, object]:
+        principal = _principal(runtime, request)
+        return runtime.service.decisions(report_id, principal)
+
     return app
 
 
@@ -231,6 +267,7 @@ def build_context(
 __all__ = [
     "FORBIDDEN_RESPONSE_KEYS",
     "AnalysisRequest",
+    "DecisionRequest",
     "Lab3Runtime",
     "build_context",
     "build_runtime",

@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
 from .analysis import AnalysisReport
+from .decisions import TeacherDecision
 from .jobs import (
     ATTEMPT_TERMINAL_STATUSES,
     TERMINAL_STATUSES,
@@ -237,9 +238,22 @@ class JobStore(Protocol):
         self, submission_id: str
     ) -> tuple[tuple[AnalysisReport, Mapping[str, object]], ...]: ...
 
+    def report_meta(self, report_id: str) -> Mapping[str, object] | None: ...
+
     def outcomes(self) -> tuple[JobOutcome, ...]: ...
 
     def summary(self) -> dict[str, object]: ...
+
+    # --- решения преподавателя ------------------------------------------
+    def save_decision(self, decision: TeacherDecision) -> TeacherDecision: ...
+
+    def decision(self, decision_id: str) -> TeacherDecision | None: ...
+
+    def decisions_for_report(self, report_id: str) -> tuple[TeacherDecision, ...]: ...
+
+    def latest_decision(self, report_id: str) -> TeacherDecision | None: ...
+
+    def decisions_for_submission(self, submission_id: str) -> tuple[TeacherDecision, ...]: ...
 
     # --- восстановление --------------------------------------------------
     def recover(self, policy: RetryPolicy | None = None) -> RecoveryReport: ...
@@ -266,6 +280,7 @@ class InMemoryJobStore:
     _rejected: list[RejectedJob] = field(default_factory=list)
     _idempotency: dict[str, IdempotencyPayload] = field(default_factory=dict)
     _idempotency_attempts: dict[str, str] = field(default_factory=dict)
+    _decisions: dict[str, TeacherDecision] = field(default_factory=dict)
     _sequence: int = 0
     _batch_positions: dict[str, int] = field(default_factory=dict)
     _cancel_requests: set[str] = field(default_factory=set)
@@ -481,9 +496,7 @@ class InMemoryJobStore:
         self._reports[attempt_id] = report
         return report
 
-    def confirm_attempt(
-        self, attempt_id: str, *, duration_ms: int | None = None
-    ) -> AnalysisJob:
+    def confirm_attempt(self, attempt_id: str, *, duration_ms: int | None = None) -> AnalysisJob:
         attempt = self._attempts.get(attempt_id)
         if attempt is None:
             raise KeyError(attempt_id)
@@ -665,8 +678,8 @@ class InMemoryJobStore:
         for job in self.snapshot():
             if job.submission_id != submission_id:
                 continue
-            canonical_id = (
-                self._canonical.get((job.submission_id, job.analyzer_id, job.config_hash))
+            canonical_id = self._canonical.get(
+                (job.submission_id, job.analyzer_id, job.config_hash)
             )
             for attempt in self.attempts(job.job_id):
                 report = self._reports.get(attempt.attempt_id)
@@ -723,6 +736,58 @@ class InMemoryJobStore:
             "avg_duration_ms": (total / len(durations)) if durations else 0,
             "failed_by_code": failed_by_code,
         }
+
+    def report_meta(self, report_id: str) -> Mapping[str, object] | None:
+        """Метаданные отчёта для авторизации решения преподавателя."""
+        for job in self.snapshot():
+            canonical_id = self._canonical.get(
+                (job.submission_id, job.analyzer_id, job.config_hash)
+            )
+            for attempt in self.attempts(job.job_id):
+                report = self._reports.get(attempt.attempt_id)
+                if report is None or report.report_id != report_id:
+                    continue
+                return {
+                    "report_id": report.report_id,
+                    "submission_id": job.submission_id,
+                    "analyzer_id": job.analyzer_id,
+                    "job_id": job.job_id,
+                    "attempt_id": attempt.attempt_id,
+                    "attempt_no": attempt.attempt_no,
+                    "is_canonical": attempt.attempt_id == canonical_id,
+                }
+        return None
+
+    # --- решения преподавателя ------------------------------------------
+    def save_decision(self, decision: TeacherDecision) -> TeacherDecision:
+        if decision.decision_id in self._decisions:
+            return self._decisions[decision.decision_id]
+        if self.report_meta(decision.report_id) is None:
+            raise KeyError(decision.report_id)
+        self._decisions[decision.decision_id] = decision
+        return decision
+
+    def decision(self, decision_id: str) -> TeacherDecision | None:
+        return self._decisions.get(decision_id)
+
+    def decisions_for_report(self, report_id: str) -> tuple[TeacherDecision, ...]:
+        items = [
+            decision for decision in self._decisions.values() if decision.report_id == report_id
+        ]
+        return tuple(sorted(items, key=lambda item: (item.created_at, item.decision_id)))
+
+    def latest_decision(self, report_id: str) -> TeacherDecision | None:
+        items = self.decisions_for_report(report_id)
+        return items[-1] if items else None
+
+    def decisions_for_submission(self, submission_id: str) -> tuple[TeacherDecision, ...]:
+        item = [
+            decision
+            for decision in self._decisions.values()
+            if (meta := self.report_meta(decision.report_id)) is not None
+            and meta["submission_id"] == submission_id
+        ]
+        return tuple(sorted(item, key=lambda decision: (decision.created_at, decision.decision_id)))
 
     # --- восстановление --------------------------------------------------
     def recover(self, policy: RetryPolicy | None = None) -> RecoveryReport:

@@ -16,6 +16,12 @@ from uuid import uuid4
 
 from .analysis import AnalysisContext, AnalysisReport
 from .config import Settings
+from .decisions import (
+    DECISION_OUTCOMES,
+    InvalidDecision,
+    TeacherDecision,
+    new_decision,
+)
 from .errors import SubmissionError
 from .job_manager import JobManager
 from .job_store import IdempotencyConflict
@@ -270,7 +276,14 @@ class Lab3Service:
         items: list[dict[str, object]] = []
         if callable(reports_method):
             for report, meta in reports_method(submission_id):
-                items.append(self._report_item(report, meta))
+                items.append(
+                    self._report_item(
+                        report,
+                        meta,
+                        principal=principal,
+                        decision=self._latest_decision(report.report_id),
+                    )
+                )
         else:
             for job in store.snapshot():
                 if job.submission_id != submission_id:
@@ -288,6 +301,8 @@ class Lab3Service:
                             "config_hash": job.config_hash,
                             "config_version": self.settings.config_version(),
                         },
+                        principal=principal,
+                        decision=self._latest_decision(report.report_id),
                     )
                 )
         return {
@@ -300,6 +315,9 @@ class Lab3Service:
         self,
         report: AnalysisReport,
         meta: dict[str, object] | object,
+        *,
+        principal: Principal | None = None,
+        decision: TeacherDecision | None = None,
     ) -> dict[str, object]:
         mapping = dict(meta) if isinstance(meta, dict) else {}
         payload = report_to_dict(report)
@@ -319,7 +337,89 @@ class Lab3Service:
                 or self.provenance.get("mlflow_run_id"),
             }
         )
+        payload["decision"] = None
+        if decision is not None and principal is not None:
+            payload["decision"] = (
+                decision.to_dict() if principal.is_teacher else decision.public_view()
+            )
         return payload
+
+    # --- решения преподавателя ------------------------------------------
+    def _report_scope(self, report_id: str) -> dict[str, object]:
+        meta = getattr(self.manager.store, "report_meta", None)
+        found = meta(report_id) if callable(meta) else None
+        if not found:
+            raise _not_found("report_id")
+        return dict(found)
+
+    def _visible_report(self, report_id: str, principal: Principal) -> dict[str, object]:
+        """Отчёт виден владельцу сдачи и преподавателю её задания."""
+        scope = self._report_scope(report_id)
+        submission = self._submission(str(scope["submission_id"]))
+        if principal.is_owner(submission.student_id):
+            return scope
+        if principal.teaches(submission.assignment_id):
+            return scope
+        raise _not_found("report_id")
+
+    def _submission_of_report(self, report_id: str) -> Submission:
+        return self._submission(str(self._report_scope(report_id)["submission_id"]))
+
+    def decide(
+        self,
+        report_id: str,
+        *,
+        outcome: object,
+        rationale: object,
+        student_feedback: object,
+        principal: Principal,
+    ) -> TeacherDecision:
+        """Сохранить решение преподавателя по отчёту.
+
+        Анализатор к этому методу не имеет доступа: `outcome` вводит только
+        человек, а `score` никогда не подставляет `rationale`.
+        """
+        scope = self._visible_report(report_id, principal)
+        submission = self._submission(str(scope["submission_id"]))
+        if not principal.teaches(submission.assignment_id):
+            raise _forbidden("Решение принимает преподаватель этого задания")
+        if not isinstance(outcome, str) or outcome not in DECISION_OUTCOMES:
+            raise ApiError(
+                422,
+                "invalid_decision",
+                "outcome",
+                "Допустимо: no_issue, needs_clarification, policy_violation",
+            )
+        if not isinstance(rationale, str):
+            raise ApiError(422, "invalid_decision", "rationale", "Ожидается строка")
+        if not isinstance(student_feedback, str):
+            raise ApiError(422, "invalid_decision", "student_feedback", "Ожидается строка")
+        try:
+            decision = new_decision(
+                report_id=report_id,
+                teacher_id=principal.user_id,
+                outcome=outcome,
+                rationale=rationale,
+                student_feedback=student_feedback,
+            )
+        except InvalidDecision as exc:
+            raise ApiError(422, exc.code, exc.field, exc.message) from exc
+        self.manager.store.save_decision(decision)
+        return decision
+
+    def decisions(self, report_id: str, principal: Principal) -> dict[str, object]:
+        self._visible_report(report_id, principal)
+        if not principal.is_teacher:
+            raise _forbidden("История решений доступна преподавателю")
+        items = self.manager.store.decisions_for_report(report_id)
+        return {
+            "report_id": report_id,
+            "decisions": [decision.to_dict() for decision in items],
+        }
+
+    def _latest_decision(self, report_id: str) -> TeacherDecision | None:
+        method = getattr(self.manager.store, "latest_decision", None)
+        return method(report_id) if callable(method) else None
 
     def stats(self) -> dict[str, object]:
         """Сводка: задания по статусам, время обработки, число повторов."""
@@ -342,14 +442,18 @@ class Lab3Service:
         submission = self._visible_submission(job.submission_id, principal)
         if not principal.is_owner(submission.student_id):
             raise _forbidden("Отменять задание может только владелец работы")
-        if job.status in (
-            JobStatus.SUCCEEDED,
-            JobStatus.FAILED,
-            JobStatus.TIMED_OUT,
-            JobStatus.CANCELLED,
-            JobStatus.INTERRUPTED,
-            JobStatus.REJECTED,
-        ) and job.retry_after_s is None:
+        if (
+            job.status
+            in (
+                JobStatus.SUCCEEDED,
+                JobStatus.FAILED,
+                JobStatus.TIMED_OUT,
+                JobStatus.CANCELLED,
+                JobStatus.INTERRUPTED,
+                JobStatus.REJECTED,
+            )
+            and job.retry_after_s is None
+        ):
             raise ApiError(
                 409,
                 "job_not_cancellable",

@@ -1,0 +1,67 @@
+{
+  "release": "lab4b",
+  "generated_at": "2026-12-14T14:18:06.823845+00:00",
+  "package_version": "0.1.0",
+  "dependencies": {
+    "lock_sha256": "70895e73b7b5386e182b3a1fc6ca3b3487392a620e2df6a0a0fe614f947a4c8f",
+    "pyproject_sha256": "1c8ffae8a9548a5f63dfcc4e26437913dde30188f11b952c6708affb210b37a8"
+  },
+  "settings": {
+    "mode": "ml",
+    "processing_version": "lab1-v1",
+    "feature_schema_version": "features-1",
+    "prompt_version": "prompt-1",
+    "model_provider": "stub",
+    "model_name": "gpt-4o-mini",
+    "model_url": "http://127.0.0.1:8080/v1/chat/completions",
+    "model_api_key_env": null
+  },
+  "seed": 42,
+  "evaluation_set": {
+    "corpus_sha256": "e0cb4ff1ff60bef7509f1e35a92b9271eee20acf7f07bfbcbec6a8d56ca16971",
+    "pairs_sha256": "ed27873046e631b74aa0e739b76291c6ba417d5e9d2ff753ccdf565a9c093180",
+    "split_sha256": "68fbc8bcd768dfc31f70f62e8122f5035a4537af81ca19b3a06be550d3e4e4d5",
+    "corpus_records": 41,
+    "pairs": 169,
+    "split_seed": 42,
+    "manifest_sha256": "a7befe335b3b1828bf7f2c93894c20b89b19d2cbc29dbeb17ca6c182a733f5cf"
+  },
+  "artifacts": {
+    "stub-feedback": {
+      "kind": "prompt+stub",
+      "artifact_hash": "691ed61eb286b2fde90c2ebc1162a66d1042e9991ab90c6e92b8dae2ff30ae1f",
+      "path": null
+    },
+    "lab2-similarity": {
+      "kind": "trained-model",
+      "artifact_hash": "09c7425835ac2029e882cd48f27e66288e841f1fd8e3d21d846cc328c8abb725",
+      "config_hash": "09c7425835ac2029e882cd48f27e66288e841f1fd8e3d21d846cc328c8abb725",
+      "path": "reports/lab2/experiment.json",
+      "model": {
+        "type": "LogisticRegression",
+        "feature_names": [
+          "token_jaccard",
+          "tfidf_cosine",
+          "length_ratio",
+          "token_overlap",
+          "left_has_template",
+          "right_has_template",
+          "token_missing",
+          "tfidf_missing"
+        ],
+        "seed": 42,
+        "train_pairs": 113,
+        "hyperparameters": {
+          "max_iter": 1000,
+          "class_weight": "balanced",
+          "standard_scaler": true
+        }
+      },
+      "seed": 42
+    }
+  },
+  "release_mode": {
+    "network_required": false,
+    "fallback": "local-stub"
+  }
+}

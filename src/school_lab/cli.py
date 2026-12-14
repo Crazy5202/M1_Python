@@ -318,6 +318,76 @@ def _add_user(args: argparse.Namespace) -> int:
     return 0
 
 
+def _decide(args: argparse.Namespace) -> int:
+    """Ядро-сценарий: преподаватель сохраняет решение по отчёту."""
+    from .decisions import InvalidDecision, new_decision
+    from .sqlite_store import SqliteDatabase, SqliteJobStore
+
+    assignments = {item.assignment_id: item for item in _load_assignments(Path(args.assignments))}
+    database = SqliteDatabase(args.db)
+    store = SqliteJobStore(database)
+    try:
+        meta = store.report_meta(args.report_id)
+        if meta is None:
+            raise ValueError(f"Отчёт не найден: {args.report_id}")
+        meta = dict(meta)
+        submission = _repository_submission(database, str(meta["submission_id"]))
+        assignment = assignments.get(submission.assignment_id)
+        if assignment is None:
+            raise ValueError(f"Задание не найдено: {submission.assignment_id}")
+        if not args.teacher_id.strip():
+            raise ValueError("teacher_id обязателен")
+        try:
+            decision = new_decision(
+                report_id=args.report_id,
+                teacher_id=args.teacher_id,
+                outcome=args.outcome,
+                rationale=args.rationale or "",
+                student_feedback=args.student_feedback or "",
+            )
+        except InvalidDecision as exc:
+            raise ValueError(f"{exc.field}: {exc.message}") from exc
+        store.save_decision(decision)
+        result = decision.to_dict()
+    finally:
+        store.close()
+    _print_json(result)
+    return 0
+
+
+def _decisions(args: argparse.Namespace) -> int:
+    """История решений по отчёту или по всей сдаче."""
+    from .sqlite_store import SqliteDatabase, SqliteJobStore
+
+    database = SqliteDatabase(args.db)
+    store = SqliteJobStore(database)
+    try:
+        if args.report_id:
+            items = store.decisions_for_report(args.report_id)
+        elif args.submission_id:
+            items = store.decisions_for_submission(args.submission_id)
+        else:
+            raise ValueError("Укажите --report-id или --submission-id")
+        payload: dict[str, object] = {
+            "report_id": args.report_id,
+            "submission_id": args.submission_id,
+            "decisions": [decision.to_dict() for decision in items],
+        }
+    finally:
+        store.close()
+    _print_json(payload)
+    return 0
+
+
+def _repository_submission(database, submission_id: str):  # type: ignore[no-untyped-def]
+    from .sqlite_store import SqliteSubmissionRepository
+
+    submission = SqliteSubmissionRepository(database).get(submission_id)
+    if submission is None:
+        raise ValueError(f"Сдача не найдена: {submission_id}")
+    return submission
+
+
 def _serve(args: argparse.Namespace) -> int:
     """Запустить HTTP API; uvicorn импортируется лениво как extra-зависимость."""
     try:
@@ -550,7 +620,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_db_parser.add_argument(
         "--reset",
         action="store_true",
-        help="Удалить существующий файл БД перед созданием схемы v2",
+        help="Удалить существующий файл БД перед созданием схемы v3",
     )
     init_db_parser.set_defaults(handler=_init_db)
 
@@ -597,6 +667,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Путь к локальному конфигу токенов",
     )
     add_user_parser.set_defaults(handler=_add_user)
+
+    decide_parser = subparsers.add_parser(
+        "decide",
+        help="Сохранить решение преподавателя по отчёту (ядро-сценарий ЛР 4)",
+    )
+    decide_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к SQLite")
+    decide_parser.add_argument(
+        "--assignments", default="data/assignments.json", help="JSON с заданиями"
+    )
+    decide_parser.add_argument("--report-id", required=True)
+    decide_parser.add_argument("--teacher-id", required=True)
+    decide_parser.add_argument(
+        "--outcome",
+        required=True,
+        choices=["no_issue", "needs_clarification", "policy_violation"],
+    )
+    decide_parser.add_argument("--rationale", default="", help="Внутреннее обоснование")
+    decide_parser.add_argument(
+        "--student-feedback", default="", help="Публичная обратная связь студенту"
+    )
+    decide_parser.set_defaults(handler=_decide)
+
+    decisions_parser = subparsers.add_parser(
+        "decisions",
+        help="Показать историю решений преподавателя",
+    )
+    decisions_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к SQLite")
+    decisions_parser.add_argument("--report-id", default=None)
+    decisions_parser.add_argument("--submission-id", default=None)
+    decisions_parser.set_defaults(handler=_decisions)
 
     serve_parser = subparsers.add_parser("serve", help="Запустить HTTP API этапа Б")
     serve_parser.add_argument("--db", default="data/lab3/app.db", help="Путь к SQLite")

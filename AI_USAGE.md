@@ -270,3 +270,60 @@
   `build_registry(artifacts=...)`: реестр по умолчанию (`artifacts=None`)
   артефакт не проверяет, потому что реального обученного артефакта в этапе А нет.
 - `tracemalloc` показывает память Python-объектов, а не полный RSS.
+
+### Этап Б: релиз и ручной разбор
+
+#### Что сделал агент
+
+- `src/school_lab/decisions.py` — `TeacherDecision` и `InvalidDecision`
+  отдельно от `AnalysisReport`; `policy_violation` требует непустой
+  `rationale`, `public_view()` отдаёт студенту только `outcome` и
+  `student_feedback`.
+- `src/school_lab/sqlite_store.py` — схема `v3`: таблица `teacher_decisions`,
+  триггеры `teacher_decisions_no_update`/`_no_delete`, `CHECK` на outcome и
+  `rationale`; методы `save_decision`, `decision`, `decisions_for_report`,
+  `latest_decision`, `decisions_for_submission`, `report_meta`.
+- `src/school_lab/job_store.py` — те же методы в порту и `InMemoryJobStore`.
+- `src/school_lab/lab3_service.py` и `lab3_api.py` — `decide`/`decisions`,
+  маршруты `POST/GET /reports/{id}/decisions`, публичная часть решения в
+  `GET /submissions/{id}/reports`, `extra="forbid"` для тела.
+- `src/school_lab/cli.py` — подкоманды `decide` и `decisions` (ядро-сценарий).
+- `src/school_lab/config.py` — `ModelProvider`, `model_url`, `model_name`,
+  `model_timeout_s`, `model_api_key_env` (только имя переменной),
+  `Settings.provenance()`.
+- `src/school_lab/ai.py` — `HttpModelAdapter` на stdlib `urllib`: проверка
+  размера, разбор OpenAI-конверта, ошибки `ModelUnavailable`/
+  `InvalidModelResponse`.
+- `src/school_lab/application.py` — `build_model_adapter(settings)`: stub по
+  умолчанию, http по конфигурации.
+- `scripts/demo_lab4b.py` — демонстрационный сценарий и трейс;
+  `scripts/build_lab4_release.py` — фиксация релиза;
+  `scripts/compare_lab2_regression.py` — сравнение с ЛР 2.
+- `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh`, `.dockerignore` —
+  релиз: API, SQLite-том, локальный MLflow, профиль `release`.
+- Тесты `tests/test_lab4b_*.py` и обновление `tests/test_lab4_schema.py` под
+  схему `v3`; README и отчёт ЛР 4 дополнены этапом Б.
+
+#### Что выполнено самостоятельно
+
+- Решение о том, что `rationale` остаётся внутренним обоснованием, а студент
+  получает отдельное поле `student_feedback` (публичная часть).
+- Выбор append-only истории решений вместо `UNIQUE(report_id)`.
+- Решение не менять заданную схему полей задания, а расширить её только
+  публичным `student_feedback`.
+- Отказ от сетевого провайдера по умолчанию: релиз обязан работать в stub.
+- Порог регрессии `f1_defined` (`0.02`) и принцип «ML-часть помечается
+  `unavailable`, а не имитируется».
+- Формулировки ограничений: масштаб, модель доступа, отсутствие исполнения
+  кода и границы выводов анализатора.
+
+#### Ограничения этапа Б
+
+- Внешний провайдер проверяется тестами на подменённом `urlopen`, без реальной
+  сети и реальных ключей.
+- MLflow и `scikit-learn` — optional-зависимости: в окружении без них
+  соответствующие шаги и тесты помечаются `unavailable`/`skipped`.
+- Docker-образ не собирался в этом окружении: `compose.yaml` проверен
+  `docker compose config`; сборка требует доступного Docker-демона.
+- Аудит действий преподавателя и административная роль не реализованы.
+

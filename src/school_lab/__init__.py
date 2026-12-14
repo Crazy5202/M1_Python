@@ -6,6 +6,7 @@ from .ai import (
     CriterionVerdict,
     FeatureInputPreparer,
     FeedbackBuilder,
+    HttpModelAdapter,
     InputPreparer,
     InputTooLong,
     InvalidEvidence,
@@ -46,6 +47,7 @@ from .application import (
     Application,
     CheckedArtifactAnalyzer,
     build_application,
+    build_model_adapter,
     build_registry,
     build_registry_with_limits,
 )
@@ -57,7 +59,7 @@ from .artifacts import (
     check_artifact,
     check_from_settings,
 )
-from .config import AnalysisMode, Settings
+from .config import AnalysisMode, ModelProvider, Settings
 from .corpus import (
     iter_corpus,
     load_corpus,
@@ -66,6 +68,13 @@ from .corpus import (
     parse_corpus_record,
     write_pairs,
     write_split,
+)
+from .decisions import (
+    DECISION_OUTCOMES,
+    DecisionOutcome,
+    InvalidDecision,
+    TeacherDecision,
+    new_decision,
 )
 from .errors import ErrorCode, SchemaVersionError, SubmissionError
 from .evaluation import (
@@ -200,6 +209,8 @@ __all__ = [
     "BatchConfig",
     "CheckedArtifactAnalyzer",
     "DEFAULT_ANALYZERS",
+    "DECISION_OUTCOMES",
+    "DecisionOutcome",
     "DeclarationAnalyzer",
     "ErrorCode",
     "Evidence",
@@ -209,8 +220,11 @@ __all__ = [
     "FeatureSchemaMismatch",
     "FeedbackBuilder",
     "Finding",
+    "HttpModelAdapter",
     "ImportIssue",
     "ImportResult",
+    "InvalidDecision",
+    "ModelProvider",
     "StaleArtifact",
     "check_artifact",
     "check_from_settings",
@@ -272,9 +286,11 @@ __all__ = [
     "SubmissionService",
     "SubmissionSource",
     "TemplateAnalyzer",
+    "TeacherDecision",
     "analyze_with_registry",
     "build_application",
     "build_manifest",
+    "build_model_adapter",
     "build_registry",
     "build_registry_with_limits",
     "CRITERION_STATUSES",
@@ -289,6 +305,7 @@ __all__ = [
     "make_report",
     "manifest_to_dict",
     "new_job",
+    "new_decision",
     "nonempty_line_numbers",
     "parse_assignment",
     "parse_corpus_record",

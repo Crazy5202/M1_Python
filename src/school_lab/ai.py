@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock
-from typing import Literal, Protocol, cast, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from .analysis import (
     EVIDENCE_FIELDS,
@@ -79,9 +79,7 @@ class PreparedInput:
 
 def _check_length(prepared: PreparedInput, limit: int | None) -> PreparedInput:
     if limit is not None and prepared.char_count() > limit:
-        raise InputTooLong(
-            f"Вход длиннее лимита: {prepared.char_count()} > {limit} символов"
-        )
+        raise InputTooLong(f"Вход длиннее лимита: {prepared.char_count()} > {limit} символов")
     return prepared
 
 
@@ -190,9 +188,7 @@ class RubricFeedbackBuilder:
             f"{verdict.criterion}: {verdict.status} — {verdict.explanation}"
             for verdict in feedback.criteria
         ]
-        evidence = tuple(
-            item for verdict in feedback.criteria for item in verdict.evidence
-        )
+        evidence = tuple(item for verdict in feedback.criteria for item in verdict.evidence)
         return Finding(
             kind="rubric_feedback",
             score=None,
@@ -241,6 +237,87 @@ class ModelUnavailable(Exception):
 
 class InvalidModelResponse(AnalysisFailure):
     """Ответ модели не соответствует контракту; отдельный код задания."""
+
+
+class HttpModelAdapter:
+    """Внешний OpenAI-совместимый провайдер, включаемый конфигурацией.
+
+    Релиз по умолчанию работает на `LocalModelStub` без сети. Настоящий
+    провайдер подключается `SCHOOL_LAB_MODEL_PROVIDER=http`; ключ берётся из
+    переменной, *имя* которой задаёт `SCHOOL_LAB_MODEL_API_KEY_ENV`, и никогда
+    не попадает ни в payload, ни в логи. Ответ проходит ту же проверку
+    структуры (`parse_feedback`), что и stub.
+    """
+
+    MAX_RESPONSE_BYTES = 1_000_000
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        model: str = "gpt-4o-mini",
+        api_key_env: str | None = None,
+        timeout_s: float = 30.0,
+        opener: Callable[..., Any] | None = None,
+    ) -> None:
+        if not url.strip():
+            raise ValueError("URL провайдера обязателен")
+        self._url = url
+        self._model = model
+        self._api_key_env = api_key_env
+        self._timeout_s = timeout_s
+        self._opener = opener
+        self.call_count = 0
+
+    def _api_key(self) -> str | None:
+        if not self._api_key_env:
+            return None
+        import os
+
+        value = os.environ.get(self._api_key_env)
+        return value or None
+
+    def generate(self, payload: Mapping[str, object]) -> object:
+        import json
+        import urllib.error
+        import urllib.request
+
+        body = json.dumps(
+            {
+                "model": self._model,
+                # Недоверенный текст передаётся как данные вместе с доверенной
+                # рубрикой; сервер получает уже разделённые поля.
+                "messages": [
+                    {"role": "system", "content": "Верни только JSON по схеме ответа."},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+                "response_format": {"type": "json_object"},
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        key = self._api_key()
+        if key is not None:
+            headers["Authorization"] = f"Bearer {key}"
+        request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
+        opener = self._opener or urllib.request.urlopen
+        self.call_count += 1
+        try:
+            with opener(request, timeout=self._timeout_s) as response:
+                raw = response.read(self.MAX_RESPONSE_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            raise ModelUnavailable(f"Провайдер вернул HTTP {exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ModelUnavailable("Провайдер недоступен") from exc
+        if len(raw) > self.MAX_RESPONSE_BYTES:
+            raise InvalidModelResponse("Ответ модели слишком большой")
+        try:
+            envelope = json.loads(raw.decode("utf-8"))
+            content = envelope["choices"][0]["message"]["content"]
+            parsed = json.loads(content) if isinstance(content, str) else content
+        except (KeyError, IndexError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            raise InvalidModelResponse("Ответ провайдера не разбирается") from exc
+        return parsed
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,9 +477,7 @@ def parse_feedback(
             )
         extra = data.keys() - allowed
         if extra:
-            raise SubmissionError(
-                "schema_error", sorted(extra)[0], "Неизвестное поле ответа"
-            )
+            raise SubmissionError("schema_error", sorted(extra)[0], "Неизвестное поле ответа")
         version = data["schema_version"]
         if type(version) is not int or version != 1:
             raise SubmissionError(
@@ -459,9 +534,7 @@ def parse_feedback(
                 )
             verdict_explanation = entry.get("explanation", "")
             if not isinstance(verdict_explanation, str):
-                raise SubmissionError(
-                    "schema_error", "criteria.explanation", "Ожидается строка"
-                )
+                raise SubmissionError("schema_error", "criteria.explanation", "Ожидается строка")
             evidence = _criterion_evidence(entry.get("evidence"))
             if status == "satisfied" and not evidence:
                 raise SubmissionError(

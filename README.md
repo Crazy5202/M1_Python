@@ -416,10 +416,10 @@ monkeypatch основного процесса им не виден.
 
 SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для записи.
 
-Схема — `SCHEMA_VERSION = 2`. Несовместимая версия отвергается понятной
-ошибкой `SchemaVersionError`; старую БД нужно пересоздать через
-`school-lab init-db --reset` (миграции v1→v2 нет, это осознанное решение
-этапа А ЛР 4).
+Схема — `SCHEMA_VERSION = 3` (этап Б ЛР 4 добавил `teacher_decisions`).
+Несовместимая версия отвергается понятной ошибкой `SchemaVersionError`;
+старую БД нужно пересоздать через `school-lab init-db --reset` (миграций
+v1/v2→v3 нет, это осознанное решение).
 
 | Таблица | Смысл |
 |---|---|
@@ -430,6 +430,7 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 | `idempotency` | ключ клиента → задание и попытка; уникален |
 | `reports` | отчёты; `is_canonical`, `attempt_id`, provenance |
 | `job_events` | журнал переходов с `attempt_no`, `error_code`, `duration_ms` |
+| `teacher_decisions` | решения человека по отчёту, append-only история |
 
 Инварианты закреплены в БД, а не только в коде:
 
@@ -442,6 +443,10 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 - `reports_no_update` — содержимое отчёта неизменно;
 - `submissions_no_update` / `submissions_no_delete` — принятая сдача неизменна,
   `submission_hash` всегда соответствует сохранённому документу;
+- `teacher_decisions_no_update` / `teacher_decisions_no_delete` — решение
+  преподавателя неизменно, история только дополняется;
+- `CHECK (outcome <> 'policy_violation' OR length(trim(rationale)) > 0)` —
+  `policy_violation` без обоснования невозможен даже прямым `INSERT`;
 - `UNIQUE(idempotency_key)` разрешает гонку двух одинаковых постановок:
   проигравший откатывается и читает прежнее задание.
 
@@ -472,6 +477,8 @@ SQLite в режиме WAL, один писатель, `BEGIN IMMEDIATE` для 
 | `GET /jobs/{id}` | владелец, teacher своего задания | `200` + `attempts`, `events`, `review_required` |
 | `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200`, все попытки, `is_canonical` |
 | `POST /jobs/{id}/cancel` | student-владелец | `200` |
+| `POST /reports/{id}/decisions` | teacher своего задания | `201`, решение сохранено |
+| `GET /reports/{id}/decisions` | teacher своего задания | `200`, история решений |
 | `GET /stats` | teacher | `200`, сводка по заданиям |
 
 Коды ошибок: `401` без/с неверным токеном, `403` для teacher на
@@ -487,7 +494,6 @@ queue_full` при переполненной очереди (сдача ост�
 попадают, текст непредвиденного сбоя маскируется до имени типа исключения.
 
 Токены — непрозрачные строки из локального `data/lab3/auth.json`:
-
 ```json
 {
   "<token>": {
@@ -501,6 +507,85 @@ queue_full` при переполненной очереди (сдача ост�
 Сервер сравнивает их за постоянное время (`hmac.compare_digest`). В ответах и
 в БД токен не появляется. `student_id` в теле сдачи не даёт доступа: при
 несовпадении с токеном — `409 student_mismatch`.
+
+## Решение преподавателя (этап Б ЛР 4)
+
+`TeacherDecision` (`decisions.py`) — отдельная от `AnalysisReport` сущность.
+Её создаёт только человек: анализатор не получает доступа к таблице решений,
+не присваивает `outcome` и не заполняет `rationale` баллом.
+
+```python
+TeacherDecision(
+    decision_id,          # идентификатор решения
+    report_id,            # к какому отчёту
+    teacher_id,           # кто решил (из principal, не из тела запроса)
+    outcome,              # no_issue | needs_clarification | policy_violation
+    rationale,            # внутреннее обоснование; обязательно для policy_violation
+    student_feedback,     # публичная часть, которую видит студент
+    created_at,           # tz-aware ISO
+)
+```
+
+Правила:
+
+- `policy_violation` с пустым `rationale` отклоняется доменом, HTTP (`422
+  invalid_decision`) и `CHECK` в SQLite — даже прямым `INSERT`;
+- два решения по одному отчёту не перезаписывают друг друга: `decisions`
+  возвращает их в порядке `created_at`, `latest_decision` — последнее;
+- `score` анализатора не подставляет обоснование и не влияет на решение;
+- студент видит свой отчёт и `public_view` последнего решения (`outcome`,
+  `student_feedback`), без `rationale` и `teacher_id`;
+- чужая сдача и чужое задание неотличимы от отсутствующих (`404`).
+
+Демонстрационный сценарий целиком:
+
+```bash
+uv run python scripts/demo_lab4b.py
+# трейс: reports/lab4/demo_trace.json
+```
+
+## Релиз (этап Б ЛР 4)
+
+```bash
+# api + SQLite-том + локальный MLflow
+docker compose up --build
+
+# релизный прогон: фиксация артефактов и сравнение с ЛР 2
+docker compose --profile release run --rm release
+
+# локально, без Docker
+uv run python scripts/build_lab4_release.py
+uv run python scripts/compare_lab2_regression.py
+```
+
+- `Dockerfile` — `python:3.12-slim`, зависимости из `uv.lock`, запуск от
+  непривилегированного пользователя, без секретов в образе.
+- `compose.yaml` — `api` (том `sqlite-data`, healthcheck `/health`),
+  `mlflow` (backend-store SQLite, том `mlflow-data`) и one-shot `release`.
+- API и MLflow — изолированные процессы; SQLite — единственный writer.
+- `reports/lab4/release.json` фиксирует версию пакета, sha256 `uv.lock`,
+  хеши корпуса/пар/split, seed `42`, версии схемы признаков, промпта и
+  обработки, манифесты артефактов и провайдер (без значения ключа).
+- `reports/lab4/regression.json` пересчитывает token/TF-IDF/ML на сплите ЛР 2
+  с теми же порогами; падение `f1_defined` больше `0.02` помечается
+  `regressed`. Без `scikit-learn` ML-часть получает `unavailable`.
+
+### Провайдер модели
+
+По умолчанию релиз работает на `LocalModelStub` — офлайн, без сети. Настоящий
+OpenAI-совместимый провайдер включается только конфигурацией:
+
+```bash
+SCHOOL_LAB_MODEL_PROVIDER=http
+SCHOOL_LAB_MODEL_URL=https://provider.example/v1/chat/completions
+SCHOOL_LAB_MODEL_NAME=gpt-4o-mini
+SCHOOL_LAB_MODEL_API_KEY_ENV=MODEL_API_KEY   # имя переменной, не сам ключ
+```
+
+`HttpModelAdapter` (`ai.py`) шлёт запрос через stdlib `urllib`, проверяет
+размер ответа и разбирает OpenAI-конверт; ответ проходит тот же
+`parse_feedback`, что и stub. Значение ключа читается при вызове и не
+попадает ни в payload, ни в журналы, ни в `Settings.provenance()`.
 
 ## CLI
 
@@ -519,6 +604,8 @@ queue_full` при переполненной очереди (сдача ост�
 | `feedback` | retrieval-кандидаты и проверенный ответ по рубрике |
 | `summary` | сводка по заданиям из SQLite |
 | `recover` | восстановить незавершённые попытки в SQLite |
+| `decide` | сохранить решение преподавателя по отчёту |
+| `decisions` | история решений по отчёту или сдаче |
 | `init-db` | создать SQLite-схему и загрузить сдачи и задания |
 | `add-user` | выпустить bearer-токен и записать его в конфиг |
 | `serve` | запустить HTTP API |
@@ -562,10 +649,16 @@ uv run school-lab add-user --role student --user-id student-1 \
   --student-id student-001 --auth-config data/lab3/auth.json
 uv run school-lab serve --db data/lab3/app.db \
   --auth-config data/lab3/auth.json --port 8000
+
+# Решения преподавателя (ядро-сценарий)
+uv run school-lab decide --db data/lab3/app.db \
+  --report-id <report_id> --teacher-id teacher-1 \
+  --outcome policy_violation --rationale "Совпадение с чужой работой"
+uv run school-lab decisions --db data/lab3/app.db --report-id <report_id>
 ```
 
 `init-db` идемпотентен: повторный запуск не дублирует сдачи. Флаг
-`--reset` удаляет файл БД перед созданием схемы v2. `add-user`
+`--reset` удаляет файл БД перед созданием схемы v3. `add-user`
 печатает токен один раз в stdout и дописывает его в конфиг.
 `summary` принимает `--correlation-id`: если он передан, значение
 добавляется в выводимый JSON сводки. `recover` печатает `RecoveryReport` и
@@ -619,6 +712,11 @@ uv run school-lab serve --db data/lab3/app.db \
 | `SCHOOL_LAB_PROMPT_VERSION` | `prompt-1` | версия шаблона запроса для LLM |
 | `SCHOOL_LAB_INPUT_MAX_CHARS` | `20000` | предел длины входа; передаётся встроенным `requirements`/`stub-feedback` |
 | `SCHOOL_LAB_ARTIFACT_MAX_AGE_DAYS` | `180` | допустимый возраст ML-артефакта для `CheckedArtifactAnalyzer`/`check_artifact` |
+| `SCHOOL_LAB_MODEL_PROVIDER` | `stub` | `stub` (офлайн) или `http` (внешний провайдер) |
+| `SCHOOL_LAB_MODEL_URL` | локальный | URL OpenAI-совместимого провайдера |
+| `SCHOOL_LAB_MODEL_NAME` | `gpt-4o-mini` | имя модели у провайдера |
+| `SCHOOL_LAB_MODEL_TIMEOUT_S` | `30` | тайм-аут запроса к провайдеру |
+| `SCHOOL_LAB_MODEL_API_KEY_ENV` | нет | **имя** переменной с ключом; само значение в конфиг не попадает |
 
 Версия конфигурации входит в `config_hash` отчёта: для ML используется версия
 схемы признаков, для LLM — версия шаблона. Режимы возвращают детерминированный
@@ -682,6 +780,7 @@ src/school_lab/
   retry.py            классификация ошибок, RetryPolicy, backoff и jitter
   observability.py    JSON-журнал заданий по allowlist полей
   artifacts.py        проверка схемы/свежести ML-артефакта, check_from_settings
+  decisions.py        TeacherDecision: решение человека по отчёту
   job_io.py           JSON-представления сдач и заданий для хранилища
   report_io.py        сериализация и разбор AnalysisReport
   lab3_service.py     сценарии API и правила доступа
@@ -698,18 +797,26 @@ tests/lab4_helpers.py         FakeClock, политики и управляем�
 tests/test_lab4_*.py          повторы, попытки, восстановление, канонический
                               отчёт, журналы, AI/ML-сбои, схема, API,
                               проверки пайплайна и CLI `recover`
+tests/test_lab4b_*.py         решения преподавателя, доступ, CLI `decide`,
+                              провайдер модели и stub без сети
 scripts/build_lab2_corpus.py  детерминированная сборка корпуса пар
 scripts/measure_lab1.py       замеры времени приёма и анализа
 scripts/measure_lab2.py       замеры времени и памяти сравнения
 scripts/measure_lab3.py       потоки против процессов и лаг event loop
 scripts/measure_lab3b.py      sequential против concurrent на SQLite
+scripts/demo_lab4b.py         демонстрационный сценарий этапа Б
+scripts/build_lab4_release.py фиксация артефактов релиза
+scripts/compare_lab2_regression.py сравнение с ЛР 2 и поиск регрессии
+compose.yaml                  api + SQLite-том + MLflow + профиль release
+Dockerfile                    образ API без секретов
 reports/lab_1_report.md       отчёт по ЛР 1
 reports/lab_2_report.md       отчёт по ЛР 2
 reports/lab_3_report.md       отчёт по ЛР 3
-reports/lab_4_report.md       отчёт по ЛР 4 (этап А)
+reports/lab_4_report.md       отчёт по ЛР 4 (этапы А и Б)
 reports/lab2/                 эксперимент, диагностика и mlruns
 reports/lab3/benchmark.json   замеры выбора исполнителя
 reports/lab3/benchmark_b.json замеры sequential против concurrent
+reports/lab4/                 release, regression и demo_trace
 ```
 
 ## Данные и артефакты
@@ -729,6 +836,9 @@ reports/lab3/benchmark_b.json замеры sequential против concurrent
 | `reports/lab2/mlruns/` | локальный MLflow file-store (в `.gitignore`) |
 | `reports/lab3/benchmark.json` | потоки против процессов |
 | `reports/lab3/benchmark_b.json` | sequential против concurrent |
+| `reports/lab4/release.json` | артефакты, seed и зависимости релиза |
+| `reports/lab4/regression.json` | сравнение с ЛР 2 и флаг `regressed` |
+| `reports/lab4/demo_trace.json` | трейс демонстрационного сценария |
 
 ## Тесты и проверки
 
@@ -761,7 +871,13 @@ uv run mypy
   `input_too_long`, `invalid_evidence`, prompt injection и
   `insufficient_evidence`, несовместимая схема признаков и устаревший
   артефакт (в том числе встроенные в конвейер через `CheckedArtifactAnalyzer`),
-  лимит входа из `Settings`, CLI-команда `recover`, отказ от схемы v1.
+  лимит входа из `Settings`, CLI-команда `recover`, отказ от схемы v1;
+- ЛР 4 этап Б: `TeacherDecision` отдельно от отчёта, `policy_violation` без
+  `rationale` отклоняется доменом, HTTP и `CHECK`, история двух решений не
+  перезаписывается, анализатор не создаёт решений, студент видит
+  `student_feedback` без `rationale`, чужой пользователь получает 404,
+  решения переживают рестарт, stub работает без сети, HTTP-адаптер разбирает
+  конверт провайдера и не раскрывает ключ.
 
 ## Замеры
 
@@ -801,8 +917,22 @@ uv run python scripts/measure_lab3b.py \
   перевод строки не создаёт дополнительную строку.
 - `tracemalloc` показывает память Python-объектов и не равен полному RSS;
   потоковое чтение не делает полный индекс константным по памяти.
-- Реальные LLM не вызываются: используется детерминированная заглушка и
-  fake-адаптеры с управляемыми ошибками.
+- Реальные LLM не вызываются по умолчанию: релиз работает на
+  детерминированной заглушке; `HttpModelAdapter` включается только
+  `SCHOOL_LAB_MODEL_PROVIDER=http` и проверяется тестами на подменённом
+  `urlopen`.
+- Масштаб учебный: один процесс, один писатель SQLite, один узел API;
+  горизонтальное масштабирование и очередь сообщений не поддерживаются.
+- Модель доступа упрощена: роль `student`/`teacher` и статические токены;
+  преподаватель видит только свои `assignment_ids`, студент — только свои
+  сдачи; администратора и аудита действий нет.
+- Безопасного исполнения кода сдачи нет и не планируется: анализатор не
+  запускает присланный код и не получает инструментов выполнения.
+- Выводы анализатора ограничены: `score` может быть `None`, критерии имеют
+  статус `insufficient_evidence`, а `TeacherDecision` вводит человек —
+  анализатор не присваивает `outcome` и не подставляет `rationale`.
+- `rationale` — внутреннее обоснование преподавателя; студент видит только
+  `student_feedback` и `outcome` последнего решения.
 - Синхронный `Analyzer` нельзя прервать посреди вызова: тайм-аут и отмена
   освобождают задание, но рабочий поток или процесс дорабатывает вызов.
 - Процессный исполнитель не наследует monkeypatch и изменяемое состояние

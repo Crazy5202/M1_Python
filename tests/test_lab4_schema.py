@@ -10,7 +10,7 @@ from school_lab.errors import SchemaVersionError
 from school_lab.sqlite_store import SCHEMA_VERSION, SqliteDatabase, SqliteJobStore
 
 
-def test_new_database_has_schema_version_2(tmp_path) -> None:
+def test_new_database_has_schema_version_3(tmp_path) -> None:
     database = SqliteDatabase(tmp_path / "app.db")
     try:
         version = database.connection.execute(
@@ -37,15 +37,24 @@ def test_new_database_has_schema_version_2(tmp_path) -> None:
     finally:
         database.close()
 
-    assert SCHEMA_VERSION == 2
-    assert version == "2"
-    assert {"jobs", "job_attempts", "reports", "idempotency", "job_events"} <= tables
+    assert SCHEMA_VERSION == 3
+    assert version == "3"
+    assert {
+        "jobs",
+        "job_attempts",
+        "reports",
+        "idempotency",
+        "job_events",
+        "teacher_decisions",
+    } <= tables
     assert {
         "attempts_succeeded_requires_report",
         "jobs_succeeded_requires_report",
         "reports_no_update",
         "submissions_no_update",
         "submissions_no_delete",
+        "teacher_decisions_no_update",
+        "teacher_decisions_no_delete",
     } <= triggers
     assert "reports_one_canonical" in indexes
 
@@ -107,7 +116,7 @@ def test_cli_init_db_reset_recreates_database(tmp_path) -> None:
         ).fetchone()[0]
     finally:
         database.close()
-    assert version == "2"
+    assert version == "3"
 
 
 def test_cli_init_db_without_reset_reports_schema_error(tmp_path, capsys) -> None:

@@ -1,6 +1,6 @@
 """Durable-хранилище: SQLite для сдач, заданий, попыток и отчётов.
 
-Схема v2 закрепляет требования ЛР 4 на уровне БД:
+Схема v3 добавляет к требованиям ЛР 4 таблицу решений преподавателя:
 
 * ``jobs`` — устойчивая единица работы по линии
   ``(submission_id, analyzer_id, config_hash)``; ``UNIQUE`` по линии не даёт
@@ -11,6 +11,8 @@
 * ``reports`` — отчёты привязаны к попытке; частичный уникальный индекс
   ``reports_one_canonical`` разрешает ровно один канонический отчёт на
   линию анализа, диагностические отчёты неудачных попыток допустимы;
+* ``teacher_decisions`` — решения человека по отчёту, append-only; два
+  решения по одному отчёту живут как история, а не перезаписываются;
 * ``attempts_succeeded_requires_report`` и ``jobs_succeeded_requires_report``
   запрещают ``succeeded`` без сохранённого отчёта;
 * ``submissions_no_update`` / ``submissions_no_delete`` — принятая версия
@@ -33,6 +35,7 @@ from pathlib import Path
 
 from .analysis import AnalysisContext, AnalysisReport
 from .config import AnalysisMode
+from .decisions import TeacherDecision
 from .errors import SchemaVersionError, SubmissionError
 from .hashing import submission_hash
 from .job_io import (
@@ -67,7 +70,7 @@ from .models import Assignment, Submission
 from .report_io import report_from_dict, report_to_dict
 from .retry import RetryPolicy
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _META_SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -189,6 +192,20 @@ CREATE TABLE IF NOT EXISTS job_events (
 );
 CREATE INDEX IF NOT EXISTS job_events_job ON job_events(job_id, event_id);
 
+CREATE TABLE IF NOT EXISTS teacher_decisions (
+    decision_id      TEXT PRIMARY KEY,
+    report_id        TEXT NOT NULL REFERENCES reports(report_id),
+    teacher_id       TEXT NOT NULL,
+    outcome          TEXT NOT NULL
+        CHECK (outcome IN ('no_issue', 'needs_clarification', 'policy_violation')),
+    rationale        TEXT NOT NULL DEFAULT '',
+    student_feedback TEXT NOT NULL DEFAULT '',
+    created_at       TEXT NOT NULL,
+    CHECK (outcome <> 'policy_violation' OR length(trim(rationale)) > 0)
+);
+CREATE INDEX IF NOT EXISTS teacher_decisions_report
+    ON teacher_decisions(report_id, created_at);
+
 CREATE TRIGGER IF NOT EXISTS attempts_succeeded_requires_report
 BEFORE UPDATE OF status ON job_attempts
 WHEN NEW.status = 'succeeded'
@@ -221,6 +238,18 @@ CREATE TRIGGER IF NOT EXISTS reports_no_update
 BEFORE UPDATE ON reports
 BEGIN
     SELECT RAISE(ABORT, 'report is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS teacher_decisions_no_update
+BEFORE UPDATE ON teacher_decisions
+BEGIN
+    SELECT RAISE(ABORT, 'teacher decision is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS teacher_decisions_no_delete
+BEFORE DELETE ON teacher_decisions
+BEGIN
+    SELECT RAISE(ABORT, 'teacher decision is immutable');
 END;
 """
 
@@ -960,9 +989,7 @@ class SqliteJobStore:
             )
         return report
 
-    def confirm_attempt(
-        self, attempt_id: str, *, duration_ms: int | None = None
-    ) -> AnalysisJob:
+    def confirm_attempt(self, attempt_id: str, *, duration_ms: int | None = None) -> AnalysisJob:
         with self.database.write() as connection:
             attempt_row = connection.execute(
                 "SELECT * FROM job_attempts WHERE attempt_id = ?", (attempt_id,)
@@ -1393,6 +1420,120 @@ class SqliteJobStore:
             for row in rows
         )
 
+    def report_meta(self, report_id: str) -> Mapping[str, object] | None:
+        """Метаданные отчёта: сдача, задание и каноничность для доступа."""
+        with self.database.read() as connection:
+            row = connection.execute(
+                """
+                SELECT r.report_id, r.submission_id, r.job_id, r.attempt_id,
+                       r.analyzer_id, r.is_canonical, a.attempt_no
+                  FROM reports r
+                  JOIN job_attempts a ON a.attempt_id = r.attempt_id
+                 WHERE r.report_id = ?
+                """,
+                (report_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "report_id": row["report_id"],
+            "submission_id": row["submission_id"],
+            "job_id": row["job_id"],
+            "attempt_id": row["attempt_id"],
+            "analyzer_id": row["analyzer_id"],
+            "attempt_no": int(row["attempt_no"]),
+            "is_canonical": bool(row["is_canonical"]),
+        }
+
+    # --- решения преподавателя ------------------------------------------
+    def save_decision(self, decision: TeacherDecision) -> TeacherDecision:
+        with self.database.write() as connection:
+            existing = connection.execute(
+                "SELECT decision_id FROM teacher_decisions WHERE decision_id = ?",
+                (decision.decision_id,),
+            ).fetchone()
+            if existing is not None:
+                return self._decision_row(connection, decision.decision_id)
+            report_row = connection.execute(
+                "SELECT report_id FROM reports WHERE report_id = ?",
+                (decision.report_id,),
+            ).fetchone()
+            if report_row is None:
+                raise KeyError(decision.report_id)
+            connection.execute(
+                """
+                INSERT INTO teacher_decisions(
+                    decision_id, report_id, teacher_id, outcome, rationale,
+                    student_feedback, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    decision.decision_id,
+                    decision.report_id,
+                    decision.teacher_id,
+                    decision.outcome,
+                    decision.rationale,
+                    decision.student_feedback,
+                    decision.created_at,
+                ),
+            )
+        return decision
+
+    def decision(self, decision_id: str) -> TeacherDecision | None:
+        with self.database.read() as connection:
+            row = connection.execute(
+                "SELECT * FROM teacher_decisions WHERE decision_id = ?",
+                (decision_id,),
+            ).fetchone()
+        return None if row is None else _decision_from_row(row)
+
+    def decisions_for_report(self, report_id: str) -> tuple[TeacherDecision, ...]:
+        with self.database.read() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM teacher_decisions
+                 WHERE report_id = ?
+                 ORDER BY created_at, decision_id
+                """,
+                (report_id,),
+            ).fetchall()
+        return tuple(_decision_from_row(row) for row in rows)
+
+    def latest_decision(self, report_id: str) -> TeacherDecision | None:
+        with self.database.read() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM teacher_decisions
+                 WHERE report_id = ?
+                 ORDER BY created_at DESC, decision_id DESC
+                 LIMIT 1
+                """,
+                (report_id,),
+            ).fetchone()
+        return None if row is None else _decision_from_row(row)
+
+    def decisions_for_submission(self, submission_id: str) -> tuple[TeacherDecision, ...]:
+        with self.database.read() as connection:
+            rows = connection.execute(
+                """
+                SELECT d.* FROM teacher_decisions d
+                  JOIN reports r ON r.report_id = d.report_id
+                 WHERE r.submission_id = ?
+                 ORDER BY d.created_at, d.decision_id
+                """,
+                (submission_id,),
+            ).fetchall()
+        return tuple(_decision_from_row(row) for row in rows)
+
+    def _decision_row(self, connection: sqlite3.Connection, decision_id: str) -> TeacherDecision:
+        row = connection.execute(
+            "SELECT * FROM teacher_decisions WHERE decision_id = ?",
+            (decision_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(decision_id)
+        return _decision_from_row(row)
+
     def events(self, job_id: str) -> tuple[Mapping[str, object], ...]:
         with self.database.read() as connection:
             rows = connection.execute(
@@ -1645,6 +1786,18 @@ def _attempt_from_row(row: Mapping[str, object]) -> JobAttempt:
         duration_ms=_row_optional_int(row, "duration_ms"),
         error_code=_row_optional_str(row, "error_code"),
         error_message=_row_optional_str(row, "error_message"),
+    )
+
+
+def _decision_from_row(row: Mapping[str, object]) -> TeacherDecision:
+    return TeacherDecision(
+        decision_id=_row_str(row, "decision_id"),
+        report_id=_row_str(row, "report_id"),
+        teacher_id=_row_str(row, "teacher_id"),
+        outcome=_row_str(row, "outcome"),  # type: ignore[arg-type]
+        rationale=_row_str(row, "rationale"),
+        created_at=_row_str(row, "created_at"),
+        student_feedback=_row_str(row, "student_feedback"),
     )
 
 

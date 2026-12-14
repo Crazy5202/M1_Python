@@ -1,0 +1,71 @@
+{
+  "steps": [
+    {
+      "step": "student_submits",
+      "status": 201,
+      "submission_id": "sub-016",
+      "ai_declaration": {
+        "used": false,
+        "tool": null,
+        "purpose": null,
+        "verified_by_student": true
+      }
+    },
+    {
+      "step": "analysis_started",
+      "status": "queued",
+      "job_id": "7698aa4a-b91b-4272-a164-081be35ceee3",
+      "submission_id": "sub-016",
+      "analyzer_id": "stub-feedback",
+      "attempt_no": 1,
+      "attempt_id": "05f642bd-77ef-4332-b5ae-56cf62844221",
+      "correlation_id": "18ac7adb-1816-430d-86a5-395e59462903",
+      "replayed": false
+    },
+    {
+      "step": "teacher_reads_report",
+      "status": 200,
+      "report_id": "ea343d4d-32a3-416d-896f-fbc66bf60d83",
+      "analyzer_id": "stub-feedback",
+      "findings": 1,
+      "review_required": true
+    },
+    {
+      "step": "empty_rationale_rejected",
+      "status": 422,
+      "code": "invalid_decision"
+    },
+    {
+      "step": "teacher_saves_violation",
+      "status": 201,
+      "outcome": "policy_violation",
+      "teacher_id": "teacher-demo-1"
+    },
+    {
+      "step": "teacher_saves_second_decision",
+      "status": 201,
+      "outcome": "needs_clarification"
+    },
+    {
+      "step": "history_is_preserved",
+      "count": 2,
+      "outcomes": [
+        "policy_violation",
+        "needs_clarification"
+      ]
+    },
+    {
+      "step": "student_reads_feedback",
+      "status": 200,
+      "outcome": "needs_clarification",
+      "student_feedback": "Уточните, какие фрагменты взяты из источника",
+      "rationale_hidden": true
+    },
+    {
+      "step": "access_control",
+      "other_student_status": 404,
+      "other_teacher_status": 404
+    }
+  ],
+  "canonical_reports": 1
+}
