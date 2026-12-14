@@ -54,6 +54,9 @@ ML и MLflow — опциональная группа; без неё сравн
 uv sync --extra ml
 ```
 
+`fastapi` и `uvicorn` также вынесены в extra-группу `api`, чтобы релизный
+образ ставил их без dev-зависимостей (`--extra api --no-dev`):
+
 ## Архитектура
 
 ```mermaid
@@ -559,7 +562,10 @@ uv run python scripts/compare_lab2_regression.py
 ```
 
 - `Dockerfile` — `python:3.12-slim`, зависимости из `uv.lock`, запуск от
-  непривилегированного пользователя, без секретов в образе.
+  непривилегированного пользователя, без секретов в образе. Сначала ставится
+  только `--extra ml --extra api --no-dev --no-install-project` (исходников на
+  слое ещё нет), затем копируются `src/`, `README.md` и остальное и выполняется
+  полный `uv sync`.
 - `compose.yaml` — `api` (том `sqlite-data`, healthcheck `/health`),
   `mlflow` (backend-store SQLite, том `mlflow-data`) и one-shot `release`.
 - API и MLflow — изолированные процессы; SQLite — единственный writer.

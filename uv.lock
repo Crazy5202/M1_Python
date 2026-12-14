@@ -2689,6 +2689,10 @@ version = "0.1.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
+api = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
+]
 ml = [
     { name = "mlflow" },
     { name = "scikit-learn" },
@@ -2707,10 +2711,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
     { name = "mlflow", marker = "extra == 'ml'", specifier = ">=2.17" },
     { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.5" },
+    { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30" },
 ]
-provides-extras = ["ml"]
+provides-extras = ["api", "ml"]
 
 [package.metadata.requires-dev]
 dev = [
