@@ -239,8 +239,8 @@ uv run ruff check src tests
 uv run mypy
 ```
 
-`pytest` — 494 passed, 2 skipped (ML-тесты ЛР 2 пропускаются, если в окружении
-нет `scikit-learn`). `ruff` и `mypy --strict` проходят без замечаний.
+`pytest` — 506 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
+`ruff` и `mypy --strict` проходят без замечаний.
 
 ## 12. Этап Б: решение преподавателя
 
@@ -341,10 +341,12 @@ uv run python scripts/build_lab4_release.py
 uv run python scripts/compare_lab2_regression.py
 ```
 
-`compare_lab2_regression.py` на текущем окружении даёт `delta_f1 = 0.0` для
-token и TF-IDF (тот же сплит и пороги), ML — `unavailable`, потому что
-`scikit-learn` не установлен в этом окружении. Это фиксируется как факт, а не
-маскируется: `reports/lab4/regression.json` содержит статус модели.
+`compare_lab2_regression.py` на текущем окружении (с `scikit-learn`) даёт
+`delta_f1 = 0.0` для token, TF-IDF и ML: тот же сплит, те же пороги, тот же
+seed, поэтому регрессии нет (`regressed: false`). Если `scikit-learn` нет,
+ML-часть фиксируется как `unavailable`, а token и TF-IDF считаются всегда —
+это факт, а не маскировка: `reports/lab4/regression.json` содержит статус
+модели.
 
 ### 12.7 Известные ограничения этапа Б
 
@@ -359,5 +361,5 @@ token и TF-IDF (тот же сплит и пороги), ML — `unavailable`, 
   измерено на малом синтетическом корпусе.
 - `rationale` — внутреннее обоснование; публикуется только
   `student_feedback`, поэтому полнота обратной связи зависит от преподавателя.
-- MLflow-часть проверяется локально; в CI без `scikit-learn`/`mlflow`
+- MLflow и `scikit-learn` — optional-зависимости (`uv sync --extra ml`); без них
   соответствующие шаги помечаются `unavailable`.

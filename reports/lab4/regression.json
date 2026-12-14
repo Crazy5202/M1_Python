@@ -59,8 +59,32 @@
       "regressed": false
     },
     "ml": {
-      "status": "unavailable",
-      "reason": "scikit-learn не установлен"
+      "baseline": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 5,
+        "tn": 5,
+        "precision": 1.0,
+        "recall_defined": 0.16666666666666666,
+        "f1_defined": 0.2857142857142857,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": 0.16666666666666666
+      },
+      "current": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 5,
+        "tn": 5,
+        "precision": 1.0,
+        "recall_defined": 0.16666666666666666,
+        "f1_defined": 0.2857142857142857,
+        "abstention_rate": 0.0,
+        "positive_abstentions": 0,
+        "recall_all_positives": 0.16666666666666666
+      },
+      "delta_f1": 0.0,
+      "regressed": false
     }
   },
   "regressed": false

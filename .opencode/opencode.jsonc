@@ -50,12 +50,13 @@
     { "action": "shell", "resource": "*git *", "effect": "deny" },
     { "action": "shell", "resource": "*sudo *", "effect": "deny" },
     { "action": "shell", "resource": "*rm -r*", "effect": "deny" },
-    { "action": "external_directory", "resource": "*", "effect": "deny" },
 
     { "action": "shell", "resource": "*git status*", "effect": "allow" },
     { "action": "shell", "resource": "*git diff*", "effect": "allow" },
     { "action": "shell", "resource": "*git show*", "effect": "allow" },
-    { "action": "shell", "resource": "*git log*", "effect": "allow" }
+    { "action": "shell", "resource": "*git log*", "effect": "allow" },
+
+    { "action": "external_directory", "resource": "*", "effect": "deny" }
   ],
 
   "compaction": {

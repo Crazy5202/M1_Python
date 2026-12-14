@@ -138,11 +138,11 @@ def _compare_ml(
     threshold: float,
 ) -> dict[str, object]:
     from school_lab.lab2_ml import (
-        build_feature_index,
         build_pair_feature_rows,
         ml_rows,
         train_ml_model,
     )
+    from school_lab.retrieval import build_feature_index
 
     config = experiment.get("config", {})
     n = int(config.get("n", 3))
