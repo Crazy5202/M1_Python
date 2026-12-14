@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -92,7 +92,7 @@ def _artifact_manifests() -> dict[str, object]:
 def build_release(settings: Settings) -> dict[str, object]:
     return {
         "release": "lab4b",
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"),
         "package_version": __version__,
         "dependencies": {
             "lock_sha256": _sha256(PROJECT_ROOT / "uv.lock"),

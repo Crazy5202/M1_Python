@@ -1,10 +1,10 @@
 {
   "release": "lab4b",
-  "generated_at": "2026-12-14T14:18:06.823845+00:00",
-  "package_version": "0.1.0",
+  "generated_at": "2026-12-14T19:31:24+0300",
+  "package_version": "1.0.0",
   "dependencies": {
-    "lock_sha256": "70895e73b7b5386e182b3a1fc6ca3b3487392a620e2df6a0a0fe614f947a4c8f",
-    "pyproject_sha256": "1c8ffae8a9548a5f63dfcc4e26437913dde30188f11b952c6708affb210b37a8"
+    "lock_sha256": "7240887fbf92ab7a94c71d7cda8199c143b1bc08d1fbdadd1b1dd1477890c9b9",
+    "pyproject_sha256": "12d2e4f47ef6350c10a11d96caeac6130eed8f6391c60f113e4712b5ed5ba9a7"
   },
   "settings": {
     "mode": "ml",
