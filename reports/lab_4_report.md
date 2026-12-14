@@ -30,7 +30,7 @@ flowchart TB
         FAULT["FaultHook: after_compute / after_save"]
         RETRY["RetryPolicy: backoff + jitter"]
     end
-    subgraph STORE["SQLite v2"]
+    subgraph STORE["SQLite v3"]
         JOBS["jobs: линия анализа"]
         ATT["job_attempts: история попыток"]
         REP["reports: канонический + диагностические"]
@@ -86,7 +86,9 @@ flowchart TB
 - внедряемые `rng` и `clock` — тесты получают детерминированные задержки и не
   спят по-настоящему;
 - `delay_for(attempt_no)` — экспоненциальный backoff с потолком и равномерным
-  jitter; `not_before()` возвращает момент и задержку.
+  jitter; `not_before()` возвращает момент и задержку;
+- `exhausts_retries(code, attempt_no)` — бюджет повторяемого кода исчерпан;
+  только это состояние даёт итоговый код `retry_exhausted` (см. §7).
 
 Неизвестный код трактуется как постоянный: повторять незнакомый сбой опаснее,
 чем остановиться и показать его человеку.
@@ -102,7 +104,7 @@ flowchart TB
 5. при ошибке — `finish_attempt(...)` и диагностический отчёт
    (`canonical=False`).
 
-Схема v2 закрепляет инварианты:
+Схема v3 закрепляет инварианты:
 
 - `UNIQUE(submission_id, analyzer_id, config_hash)` — одна линия, один job;
 - `UNIQUE(job_id, attempt_no)` — история попыток неизменна;
@@ -127,14 +129,15 @@ flowchart TB
 
 | Точка | Что происходит | Восстановление |
 |---|---|---|
-| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор при `--retry-interrupted` (или `retry_interrupted` в политике) |
+| `after_compute` | вычисление завершено, отчёт не сохранён | `interrupted`; повтор при `--retry-interrupted` (или `retry_interrupted` в политике); если бюджет уже исчерпан — `retry_exhausted` |
 | `after_save` | отчёт сохранён, статус не подтверждён | `confirm_attempt` без повторного запуска анализатора |
 
 `recover()`:
 
 1. `running` + сохранённый отчёт → `confirmed`;
 2. `running` без отчёта и без отмены → `interrupted`, при разрешённой
-   политике — `retried`;
+   политике — `retried`; если `retry_interrupted` включён, но
+   `max_attempts` уже достигнут, попытка закрывается кодом `retry_exhausted`;
 3. активная попытка с запросом отмены → `cancelled`;
 4. `queued` подхватывает раннер.
 
@@ -167,7 +170,7 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 
 | Сбой | Поведение | Код |
 |---|---|---|
-| модель недоступна | повторы по политике, затем ручной разбор | `model_unavailable` |
+| модель недоступна | повторы по политике, затем `retry_exhausted` и ручной разбор | `model_unavailable` → `retry_exhausted` |
 | слишком длинный вход | отказ без повторов | `input_too_long` |
 | невалидный JSON ответа | отказ без повторов | `invalid_model_response` |
 | неверная ссылка evidence | отказ без повторов | `invalid_evidence` |
@@ -186,7 +189,14 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 `failed`, а диагностический отчёт (`processing_error`, `review_required=true`,
 реальный `analyzer_id`) и `GET /jobs/{id}` показывают причину для ручного
 разбора. Fallback не выдаётся за результат исходной модели, потому что его
-просто нет.
+просто нет. Если сбой был повторяемым и попытки закончились, итоговый код
+задания — `retry_exhausted`, фактическая причина остаётся в
+`job_attempts[-1].error_code`, в записи журнала `attempt_failed`, в событии
+попытки и в `provenance.processing_error` диагностического отчёта
+(`provenance.retry_exhausted = true`). Так «модель недоступна, повторы
+исчерпаны» не выглядит как постоянная ошибка. Событие `retry_exhausted`
+пишется в журнал отдельной строкой. Постоянные ошибки бюджет не исчерпывают:
+они не повторяются и сохраняют собственный код.
 
 ## 8. Prompt injection
 
@@ -205,7 +215,7 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 
 | Требование | Где закрыто | Тесты |
 |---|---|---|
-| permanent не повторяются, transient — конечно | `retry.py`, `JobManager._fail` | `test_lab4_retry.py`, `test_lab4_attempts.py` |
+| permanent не повторяются, transient — конечно | `retry.py`, `JobManager._fail`, `exhausts_retries` | `test_lab4_retry.py`, `test_lab4_attempts.py` |
 | crash и повтор не создают дубль канонического отчёта | двухфазная запись, `reports_one_canonical`, `recover()` | `test_lab4_recovery.py`, `test_lab4_canonical.py` |
 | по журналу видно проблемный job и причину | `observability.py`, `correlation_id` | `test_lab4_logging.py` |
 | недоступность модели → явный ручной разбор | диагностический отчёт, `review_required` | `test_lab4_ai_failures.py` |
@@ -219,10 +229,10 @@ JSON-журнал `school_lab.jobs` пишет только allowlist-поля: 
 | Файл | Работа |
 |---|---|
 | `jobs.py` | `JobAttempt`, проекция job, новые коды, разделение терминальности |
-| `retry.py` | новый модуль: классификация, политика, backoff/jitter |
-| `job_store.py` | порт попыток, `save_report`/`confirm_attempt`, канонический отчёт, сводка |
-| `sqlite_store.py` | схема v2, триггеры, частичный уникальный индекс, `recover()` |
-| `job_manager.py` | двухфазное выполнение, повторы, `FaultHook`, журналы |
+| `retry.py` | классификация, политика, backoff/jitter, `exhausts_retries` → `retry_exhausted` |
+| `job_store.py` | порт попыток, `save_report`/`confirm_attempt`, канонический отчёт, сводка, `recover()` |
+| `sqlite_store.py` | схема v3, триггеры, частичный уникальный индекс, `recover()` |
+| `job_manager.py` | двухфазное выполнение, повторы, `retry_exhausted`, `FaultHook`, журналы |
 | `ai.py` | `InputTooLong`, `InvalidEvidence`, критерии и защита от injection, `max_chars` у `RequirementsAnalyzer` |
 | `artifacts.py` | новый модуль: проверка схемы признаков и свежести, `check_from_settings` |
 | `application.py` | `CheckedArtifactAnalyzer`, передача `Settings`/манифестов в `build_registry` |
@@ -239,7 +249,7 @@ uv run ruff check src tests
 uv run mypy
 ```
 
-`pytest` — 506 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
+`pytest` — 509 passed (ML-тесты ЛР 2 выполняются: `scikit-learn` установлен).
 `ruff` и `mypy --strict` проходят без замечаний.
 
 ## 12. Этап Б: решение преподавателя
@@ -286,7 +296,7 @@ uv run mypy
 
 `scripts/demo_lab4b.py` выполняет полный сценарий на временной БД:
 
-1. студент отправляет работу и AI-декларацию (`sub-018`, `assignment-03`);
+1. студент отправляет работу и AI-декларацию (`sub-016`, `assignment-03`);
 2. анализ выполняется stub-анализатором `stub-feedback`;
 3. преподаватель читает отчёт и основания;
 4. пустой `rationale` при `policy_violation` отклоняется (`422`);
@@ -300,7 +310,8 @@ uv run mypy
 
 ### 12.4 Релиз
 
-- `Dockerfile` — `python:3.12-slim`, `uv sync --frozen --extra ml`, запуск от
+- `Dockerfile` — `python:3.12-slim`,
+  `uv sync --frozen --extra ml --extra api --no-dev`, запуск от
   непривилегированного пользователя, без секретов в слоях.
 - `compose.yaml` — `api` (том `sqlite-data`, healthcheck `/health`),
   `mlflow` (SQLite backend-store, том `mlflow-data`) и one-shot `release`;
@@ -317,6 +328,8 @@ uv run mypy
   пересчёт token/TF-IDF/ML на сплите ЛР 2 с теми же порогами; падение
   `f1_defined` больше `0.02` помечается `regressed`. Без `scikit-learn`
   ML-часть — `unavailable`, а не падение.
+- `scripts/measure_lab4.py` → `reports/lab4/benchmark.json`: восстановление,
+  реальный backoff и стоимость двухфазной записи (§12.6).
 
 ### 12.5 Соответствие приёмке этапа Б
 
@@ -336,10 +349,40 @@ uv run mypy
 ### 12.6 Измерения
 
 ```bash
+uv run python scripts/measure_lab4.py
 uv run python scripts/demo_lab4b.py
 uv run python scripts/build_lab4_release.py
 uv run python scripts/compare_lab2_regression.py
 ```
+
+`measure_lab4.py` (seed 42, БД во временном каталоге) даёт три замера; полный
+результат — `reports/lab4/benchmark.json`.
+
+**Восстановление (`recover()` после «падения» процесса).** Медиана по 5
+прогонам, стоимость на одно незавершённое задание почти не зависит от размера:
+
+| Попыток `running` | Отчёт сохранён → `confirmed` | Отчёта нет → `interrupted` |
+|---|---|---|
+| 25 | 3.5 мс (140 мкс/задание) | 3.0 мс (121 мкс) |
+| 100 | 13.9 мс (139 мкс) | 12.2 мс (122 мкс) |
+| 200 | 28.2 мс (141 мкс) | 24.3 мс (122 мкс) |
+
+Рост линейный (≈0.14 мс на задание), анализатор повторно не вызывается ни в
+одном прогоне — это проверяют `assert` внутри скрипта и тесты
+`test_lab4_recovery.py`.
+
+**Backoff и jitter.** Политика `max_attempts=6`, `base=0.05 с`, `factor=2`,
+потолок `0.4 с`, без jitter. Запланированные задержки
+`[0.05, 0.1, 0.2, 0.4, 0.4]` (сумма 1.15 с) и фактическое время прогона
+**1.167 с**: delayed retry действительно ждёт `not_before`, потолок задержки
+работает, лишних попыток нет (`attempts = calls = 6`, `retries = 5`,
+статус `succeeded`).
+
+**Двухфазная запись (200 повторов).** `save_report` INSERT — 0.062 мс
+(p95 0.084 мс); повторная запись того же отчёта — 0.033 мс (p95 0.045 мс),
+то есть идемпотентный путь вдвое дешевле и не создаёт нового отчёта;
+`confirm_attempt` — 0.079 мс (p95 0.108 мс). Все 200 линий получили ровно
+один канонический отчёт.
 
 `compare_lab2_regression.py` на текущем окружении (с `scikit-learn`) даёт
 `delta_f1 = 0.0` для token, TF-IDF и ML: тот же сплит, те же пороги, тот же

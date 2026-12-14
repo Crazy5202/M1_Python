@@ -304,6 +304,25 @@
 - Тесты `tests/test_lab4b_*.py` и обновление `tests/test_lab4_schema.py` под
   схему `v3`; README и отчёт ЛР 4 дополнены этапом Б.
 
+#### Доработка после оценки (агент)
+
+- `src/school_lab/retry.py` — `retries_enabled` и `exhausts_retries`:
+  повторяемый код, исчерпавший `max_attempts`, даёт итоговый код
+  `retry_exhausted`; постоянные коды бюджет не исчерпывают.
+- `src/school_lab/job_manager.py` — `_fail` выставляет `retry_exhausted`,
+  пишет отдельное журнальное событие `retry_exhausted`, а диагностический
+  отчёт сохраняет фактическую причину в `processing_error` и флаг
+  `retry_exhausted`; `recover()` в обоих хранилищах закрывает прерванную
+  попытку кодом `retry_exhausted`, если `retry_interrupted` включён, но лимит
+  уже достигнут.
+- `scripts/measure_lab4.py` — замеры `recover()` на 25/100/200 попытках,
+  реального ожидания backoff и стоимости двухфазной записи; результат —
+  `reports/lab4/benchmark.json`, таблицы добавлены в §12.6 отчёта.
+- Тесты: `test_retry_exhausted_keeps_diagnostic_reports` обновлён под новый
+  итоговый код, добавлены проверки `exhausts_retries` и исчерпания при
+  восстановлении; README и отчёт приведены в соответствие (схема `v3`,
+  `--extra api`, реальный `submission_id` демо-сценария).
+
 #### Что выполнено самостоятельно
 
 - Решение о том, что `rationale` остаётся внутренним обоснованием, а студент

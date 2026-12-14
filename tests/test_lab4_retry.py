@@ -64,6 +64,19 @@ def test_retry_is_bounded_by_max_attempts() -> None:
     assert bounded.should_retry("model_unavailable", 3) is False
 
 
+def test_exhausted_is_reported_only_for_retryable_codes() -> None:
+    bounded = policy(max_attempts=3)
+
+    assert bounded.exhausts_retries("model_unavailable", 2) is False
+    assert bounded.exhausts_retries("model_unavailable", 3) is True
+    # Постоянные коды не повторяются, поэтому исчерпанием не считаются:
+    # у них сохраняется собственный код ошибки.
+    assert bounded.exhausts_retries("invalid_model_response", 3) is False
+    # Флаговый код без флага тоже не «исчерпан» — он просто не повторяется.
+    assert bounded.exhausts_retries("job_timeout", 1) is False
+    assert policy(max_attempts=5, retry_job_timeout=True).exhausts_retries("job_timeout", 5)
+
+
 def test_unknown_code_is_treated_as_permanent() -> None:
     assert classify_error("something_new") is ErrorClass.PERMANENT
     assert not policy().should_retry("something_new", 1)

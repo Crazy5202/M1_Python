@@ -99,10 +99,8 @@ class RetryPolicy:
         if not 0 <= self.jitter_ratio < 1:
             raise ValueError("jitter_ratio должен быть в диапазоне [0, 1)")
 
-    def should_retry(self, code: str, attempt_no: int) -> bool:
-        """Нужен ли ещё один запуск после попытки `attempt_no` с кодом `code`."""
-        if attempt_no >= self.max_attempts:
-            return False
+    def retries_enabled(self, code: str) -> bool:
+        """Повторяет ли политика такой код ошибки при бесконечном лимите попыток."""
         if code in TRANSIENT_CODES:
             return True
         if code == "job_timeout":
@@ -112,6 +110,18 @@ class RetryPolicy:
         if code == "interrupted":
             return self.retry_interrupted
         return False
+
+    def should_retry(self, code: str, attempt_no: int) -> bool:
+        """Нужен ли ещё один запуск после попытки `attempt_no` с кодом `code`."""
+        return attempt_no < self.max_attempts and self.retries_enabled(code)
+
+    def exhausts_retries(self, code: str, attempt_no: int) -> bool:
+        """Попытки исчерпаны: код повторяемый, но лимит уже достигнут.
+
+        Постоянные ошибки не повторяются вообще и исчерпанием не считаются:
+        у них остаётся собственный код.
+        """
+        return self.retries_enabled(code) and attempt_no >= self.max_attempts
 
     def delay_for(self, attempt_no: int) -> float:
         """Задержка перед следующей попыткой; jitter управляется `rng`."""

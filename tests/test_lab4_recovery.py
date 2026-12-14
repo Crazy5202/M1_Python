@@ -10,7 +10,7 @@ from lab4_helpers import OkAnalyzer
 
 from school_lab.analysis import AnalysisContext
 from school_lab.executor import ExecutionConfig
-from school_lab.jobs import JobStatus
+from school_lab.jobs import JobErrorCode, JobStatus
 from school_lab.parser import parse_submission
 from school_lab.registry import AnalyzerRegistry
 from school_lab.sqlite_store import SqliteDatabase, SqliteJobStore
@@ -180,6 +180,50 @@ def test_recovery_retries_interrupted_when_policy_allows(tmp_path) -> None:
     assert recovery.retried == (job.job_id,)
     assert queued.status is JobStatus.QUEUED
     assert queued.attempt_no == 2
+
+
+def test_recovery_marks_retry_exhausted_when_budget_spent(tmp_path) -> None:
+    analyzer = OkAnalyzer()
+    runtime = _runtime(tmp_path, analyzer, retry_interrupted=True, max_attempts=1)
+    runtime.manager.fault_hook = _crash_at("after_compute")
+    submission, context = _prepare(runtime)
+    job = runtime.manager.submit(submission, context, "ok")
+    asyncio.run(runtime.manager.run_pending())
+    runtime.store.close()
+
+    database = SqliteDatabase(tmp_path / "app.db")
+    store = SqliteJobStore(database)
+    store.recovery_policy = runtime.manager.policy
+    recovery = store.recover()
+    closed = store.get(job.job_id)
+    store.close()
+
+    # Политика повторяет interrupted, но лимит уже израсходован: задание
+    # закрывается кодом retry_exhausted, а не выглядит «просто прерванным».
+    assert recovery.retried == ()
+    assert recovery.interrupted == (job.job_id,)
+    assert closed.status is JobStatus.INTERRUPTED
+    assert closed.error_code == JobErrorCode.RETRY_EXHAUSTED.value
+
+
+def test_recovery_keeps_interrupted_code_without_retry_policy(tmp_path) -> None:
+    analyzer = OkAnalyzer()
+    runtime = _runtime(tmp_path, analyzer)
+    runtime.manager.fault_hook = _crash_at("after_compute")
+    submission, context = _prepare(runtime)
+    job = runtime.manager.submit(submission, context, "ok")
+    asyncio.run(runtime.manager.run_pending())
+    runtime.store.close()
+
+    database = SqliteDatabase(tmp_path / "app.db")
+    store = SqliteJobStore(database)
+    store.recovery_policy = runtime.manager.policy
+    store.recover()
+    closed = store.get(job.job_id)
+    store.close()
+
+    # Без retry_interrupted повтора бы не было, значит и «исчерпания» нет.
+    assert closed.error_code == JobErrorCode.INTERRUPTED.value
 
 
 def test_recovery_separates_confirmed_and_interrupted(tmp_path) -> None:

@@ -1,0 +1,132 @@
+{
+  "generated_at": "2026-12-14T18:24:07+0300",
+  "seed": 42,
+  "recovery": {
+    "sizes": [
+      25,
+      100,
+      200
+    ],
+    "repeats": 5,
+    "by_size": {
+      "25": {
+        "confirmed": {
+          "median_s": 0.00349,
+          "median_us_per_job": 139.61,
+          "runs_s": [
+            0.003588,
+            0.004224,
+            0.00349,
+            0.003409,
+            0.003399
+          ]
+        },
+        "interrupted": {
+          "median_s": 0.003022,
+          "median_us_per_job": 120.87,
+          "runs_s": [
+            0.003376,
+            0.00302,
+            0.003154,
+            0.003006,
+            0.003022
+          ]
+        }
+      },
+      "100": {
+        "confirmed": {
+          "median_s": 0.013855,
+          "median_us_per_job": 138.55,
+          "runs_s": [
+            0.014291,
+            0.013658,
+            0.01397,
+            0.01348,
+            0.013855
+          ]
+        },
+        "interrupted": {
+          "median_s": 0.012194,
+          "median_us_per_job": 121.94,
+          "runs_s": [
+            0.011942,
+            0.012174,
+            0.012467,
+            0.012341,
+            0.012194
+          ]
+        }
+      },
+      "200": {
+        "confirmed": {
+          "median_s": 0.028195,
+          "median_us_per_job": 140.98,
+          "runs_s": [
+            0.028173,
+            0.028804,
+            0.028949,
+            0.028165,
+            0.028195
+          ]
+        },
+        "interrupted": {
+          "median_s": 0.024324,
+          "median_us_per_job": 121.62,
+          "runs_s": [
+            0.025027,
+            0.023751,
+            0.025266,
+            0.023925,
+            0.024324
+          ]
+        }
+      }
+    }
+  },
+  "backoff": {
+    "policy": {
+      "max_attempts": 6,
+      "base_delay_s": 0.05,
+      "backoff_factor": 2.0,
+      "max_delay_s": 0.4,
+      "jitter_ratio": 0.0,
+      "seed": 42
+    },
+    "planned_delays_s": [
+      0.05,
+      0.1,
+      0.2,
+      0.4,
+      0.4
+    ],
+    "planned_total_s": 1.15,
+    "measured": {
+      "status": "succeeded",
+      "attempts": 6,
+      "calls": 6,
+      "wall_s": 1.166607,
+      "expected_wait_s": 1.15,
+      "actual_wait_s": 1.166607,
+      "retries": 5
+    }
+  },
+  "two_phase_write": {
+    "repeats": 200,
+    "first_write": {
+      "median_ms": 0.0624,
+      "p95_ms": 0.0839,
+      "total_s": 0.0135
+    },
+    "idempotent_rewrite": {
+      "median_ms": 0.0334,
+      "p95_ms": 0.0454,
+      "total_s": 0.007053
+    },
+    "confirm_attempt": {
+      "median_ms": 0.0794,
+      "p95_ms": 0.108,
+      "total_s": 0.016649
+    },
+    "canonical_reports": 200
+  }
+}

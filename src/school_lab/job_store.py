@@ -814,11 +814,23 @@ class InMemoryJobStore:
                 self.confirm_attempt(attempt.attempt_id)
                 confirmed.append(job.job_id)
                 continue
+            exhausted = effective.exhausts_retries(
+                JobErrorCode.INTERRUPTED.value, attempt.attempt_no
+            )
             self.finish_attempt(
                 attempt.attempt_id,
                 JobStatus.INTERRUPTED,
-                error_code=JobErrorCode.INTERRUPTED.value,
-                error_message="Процесс остановлен во время выполнения; попытка закрыта",
+                error_code=(
+                    JobErrorCode.RETRY_EXHAUSTED.value
+                    if exhausted
+                    else JobErrorCode.INTERRUPTED.value
+                ),
+                error_message=(
+                    f"Повторы прерванных попыток исчерпаны: {attempt.attempt_no} "
+                    f"из {effective.max_attempts}"
+                    if exhausted
+                    else "Процесс остановлен во время выполнения; попытка закрыта"
+                ),
             )
             interrupted.append(job.job_id)
             if effective.should_retry(JobErrorCode.INTERRUPTED.value, attempt.attempt_no):

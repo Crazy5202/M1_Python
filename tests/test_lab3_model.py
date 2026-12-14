@@ -170,7 +170,10 @@ def test_model_unavailable_status_in_manager(submission, assignment) -> None:
     manager.shutdown()
 
     assert outcomes[0].job.status is JobStatus.FAILED
-    assert outcomes[0].job.error_code == JobErrorCode.MODEL_UNAVAILABLE.value
+    # Модель недоступна: код повторяемый, поэтому после исчерпания попыток
+    # задание закрывается кодом retry_exhausted; причина видна в первой попытке.
+    assert outcomes[0].job.error_code == JobErrorCode.RETRY_EXHAUSTED.value
+    assert outcomes[0].attempts[0].error_code == JobErrorCode.MODEL_UNAVAILABLE.value
 
 
 def test_stub_and_real_adapter_share_job_control(submission, assignment) -> None:

@@ -84,7 +84,11 @@ def test_retries_stop_at_max_attempts(tmp_path) -> None:
     assert analyzer.calls == 3
     assert len(outcomes[0].attempts) == 3
     assert outcomes[0].job.status is JobStatus.FAILED
-    assert outcomes[0].job.error_code == JobErrorCode.MODEL_UNAVAILABLE.value
+    # Повторяемый код исчерпал бюджет: итоговый код задания — retry_exhausted,
+    # а фактическая причина остаётся в истории попыток.
+    assert outcomes[0].job.error_code == JobErrorCode.RETRY_EXHAUSTED.value
+    assert outcomes[0].attempts[-1].error_code == JobErrorCode.RETRY_EXHAUSTED.value
+    assert outcomes[0].attempts[0].error_code == JobErrorCode.MODEL_UNAVAILABLE.value
 
 
 def test_retry_exhausted_keeps_diagnostic_reports(tmp_path) -> None:
@@ -103,7 +107,16 @@ def test_retry_exhausted_keeps_diagnostic_reports(tmp_path) -> None:
     assert all(report.review_required for report in reports if report is not None)
     assert runtime_canonical_reports(tmp_path) is None  # no canonical report
     assert summary["retries"] == 1
-    assert summary["failed_by_code"][JobErrorCode.MODEL_UNAVAILABLE.value] == 2
+    assert summary["by_status"]["failed"] == 1
+    # Фактическая причина последней попытки видна в её диагностическом отчёте,
+    # а исчерпание бюджета отмечено флагом и итоговым кодом задания.
+    last = reports[-1]
+    assert last is not None
+    provenance = last.provenance or {}
+    assert provenance.get("processing_error") == JobErrorCode.MODEL_UNAVAILABLE.value
+    assert provenance.get("retry_exhausted") is True
+    assert summary["failed_by_code"][JobErrorCode.RETRY_EXHAUSTED.value] == 1
+    assert summary["failed_by_code"][JobErrorCode.MODEL_UNAVAILABLE.value] == 1
 
 
 def runtime_canonical_reports(tmp_path):  # type: ignore[no-untyped-def]

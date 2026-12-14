@@ -21,6 +21,9 @@
     - [Журналы и сводка](#журналы-и-сводка)
   - [Хранение](#хранение)
   - [HTTP API](#http-api)
+  - [Решение преподавателя](#решение-преподавателя)
+  - [Релиз](#релиз)
+    - [Провайдер модели](#провайдер-модели)
   - [CLI](#cli)
     - [Флаги `analyze`](#флаги-analyze)
   - [Конфигурация](#конфигурация)
@@ -287,12 +290,17 @@ queued ──claim──> running ──> succeeded
 `model_timeout`, `model_unavailable`, `invalid_model_response`,
 `invalid_evidence`, `input_too_long`, `invalid_source`,
 `feature_schema_mismatch`, `stale_artifact`, `analysis_error`,
-`internal_error`. Код `retry_exhausted` объявлен в `JobErrorCode`, но
-политика пока его не выставляет: при исчерпании попыток задание сохраняет
-последний фактический код сбоя. Коды `invalid_json` и `schema_error` — это
-коды ошибок разбора ответа модели; в задании они проявляются как
-`invalid_model_response`, но в `retry.py` учтены и как самостоятельные
-постоянные коды.
+`internal_error`, `retry_exhausted`. Код `retry_exhausted` выставляется
+только когда повторяемый код исчерпал бюджет `max_attempts` (или
+`recovery_policy` отказался повторять `interrupted` при `retry_interrupted`,
+потому что лимит уже достигнут). Тогда итоговый код задания — `retry_exhausted`,
+а фактическая причина остаётся в `job_attempts[].error_code`, в журнале
+`attempt_failed`, в событии и в `provenance.processing_error` диагностического
+отчёта (плюс флаг `provenance.retry_exhausted = true`). Постоянные ошибки не
+исчерпывают бюджет: они вообще не повторяются и сохраняют собственный код.
+Коды `invalid_json` и `schema_error` — это коды ошибок разбора ответа модели;
+в задании они проявляются как `invalid_model_response`, но в `retry.py`
+учтены и как самостоятельные постоянные коды.
 
 Управление (`JobManager`):
 
@@ -315,7 +323,9 @@ queued ──claim──> running ──> succeeded
 
 Политика по умолчанию — `collect-errors`: сбой одного задания не теряет
 остальные результаты. Флаг `--fail-fast` останавливает прогон на первой
-ошибке.
+ошибке. Когда повторяемый код исчерпал `max_attempts`, задание закрывается
+кодом `retry_exhausted`; фактическая причина остаётся в истории попыток,
+журнале и диагностическом отчёте (см. «Коды ошибок»).
 
 `Executor` работает через `ThreadPoolExecutor` или `ProcessPoolExecutor`.
 Потоки используют переданный реестр; процессы собирают реестр внутри воркера
@@ -388,7 +398,9 @@ monkeypatch основного процесса им не виден.
 2. `running` без отчёта и без запроса отмены → `interrupted`; если политика
    разрешает повтор `interrupted` (флаг `--retry-interrupted` у `analyze` и
    `recover` либо `retry_interrupted` в `ExecutionConfig`/`RetryPolicy`),
-   планируется новая попытка (`RecoveryReport.retried`);
+   планируется новая попытка (`RecoveryReport.retried`); если повтор
+   разрешён, но `max_attempts` уже достигнут, попытка закрывается кодом
+   `retry_exhausted`;
 3. активная попытка с запросом отмены → `cancelled`;
 4. `queued` подхватывает раннер.
 
@@ -478,7 +490,7 @@ v1/v2→v3 нет, это осознанное решение).
 | `POST /submissions` | student | `201` accepted, `200` duplicate |
 | `POST /submissions/{id}/analysis` | student-владелец | `202` первая постановка, `200` replay |
 | `GET /jobs/{id}` | владелец, teacher своего задания | `200` + `attempts`, `events`, `review_required` |
-| `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200`, все попытки, `is_canonical` |
+| `GET /submissions/{id}/reports` | владелец, teacher своего задания | `200`, все попытки, `is_canonical`, публичное или полное `decision` |
 | `POST /jobs/{id}/cancel` | student-владелец | `200` |
 | `POST /reports/{id}/decisions` | teacher своего задания | `201`, решение сохранено |
 | `GET /reports/{id}/decisions` | teacher своего задания | `200`, история решений |
@@ -511,7 +523,7 @@ queue_full` при переполненной очереди (сдача ост�
 в БД токен не появляется. `student_id` в теле сдачи не даёт доступа: при
 несовпадении с токеном — `409 student_mismatch`.
 
-## Решение преподавателя (этап Б ЛР 4)
+## Решение преподавателя
 
 `TeacherDecision` (`decisions.py`) — отдельная от `AnalysisReport` сущность.
 Её создаёт только человек: анализатор не получает доступа к таблице решений,
@@ -547,7 +559,7 @@ uv run python scripts/demo_lab4b.py
 # трейс: reports/lab4/demo_trace.json
 ```
 
-## Релиз (этап Б ЛР 4)
+## Релиз
 
 ```bash
 # api + SQLite-том + локальный MLflow
@@ -810,6 +822,7 @@ scripts/measure_lab1.py       замеры времени приёма и ана
 scripts/measure_lab2.py       замеры времени и памяти сравнения
 scripts/measure_lab3.py       потоки против процессов и лаг event loop
 scripts/measure_lab3b.py      sequential против concurrent на SQLite
+scripts/measure_lab4.py       восстановление, backoff и двухфазная запись
 scripts/demo_lab4b.py         демонстрационный сценарий этапа Б
 scripts/build_lab4_release.py фиксация артефактов релиза
 scripts/compare_lab2_regression.py сравнение с ЛР 2 и поиск регрессии
@@ -822,7 +835,7 @@ reports/lab_4_report.md       отчёт по ЛР 4 (этапы А и Б)
 reports/lab2/                 эксперимент, диагностика и mlruns
 reports/lab3/benchmark.json   замеры выбора исполнителя
 reports/lab3/benchmark_b.json замеры sequential против concurrent
-reports/lab4/                 release, regression и demo_trace
+reports/lab4/                 release, regression, benchmark и demo_trace
 ```
 
 ## Данные и артефакты
@@ -844,6 +857,7 @@ reports/lab4/                 release, regression и demo_trace
 | `reports/lab3/benchmark_b.json` | sequential против concurrent |
 | `reports/lab4/release.json` | артефакты, seed и зависимости релиза |
 | `reports/lab4/regression.json` | сравнение с ЛР 2 и флаг `regressed` |
+| `reports/lab4/benchmark.json` | `recover()`, backoff и двухфазная запись |
 | `reports/lab4/demo_trace.json` | трейс демонстрационного сценария |
 
 ## Тесты и проверки
@@ -871,7 +885,8 @@ uv run mypy
   постановок;
 - API: 401/403/404/409/422/429, матрица доступа, отсутствие секретов в ответах;
 - ЛР 4: классификация permanent/transient, конечное число попыток с
-  детерминированными backoff и jitter, обе точки остановки (`after_compute`,
+  детерминированными backoff и jitter, итоговый код `retry_exhausted` при
+  исчерпании бюджета повторяемого кода, обе точки остановки (`after_compute`,
   `after_save`) и подтверждение сохранённого отчёта без повторного запуска,
   единственный канонический отчёт на линию, allowlist журналов и сводка,
   `input_too_long`, `invalid_evidence`, prompt injection и
@@ -904,12 +919,20 @@ uv run python scripts/measure_lab3.py \
 # Sequential против concurrent на SQLite
 uv run python scripts/measure_lab3b.py \
   --output reports/lab3/benchmark_b.json
+
+# ЛР 4: восстановление, backoff и двухфазная запись
+uv run python scripts/measure_lab4.py \
+  --output reports/lab4/benchmark.json
 ```
 
 `measure_lab3.py` сравнивает реальные анализаторы, CPU-bound цикл и I/O-bound
 ожидание, измеряет wall time, лаг event loop, накладные расходы и память.
 `measure_lab3b.py` берёт 18 сдач и 36 заданий, каждый седьмой — управляемый
 сбой, и сравнивает `concurrency_limit=1` с `concurrency_limit=3`.
+`measure_lab4.py` замеряет `recover()` на 25/100/200 незавершённых попытках
+(отдельно `confirmed` и `interrupted`), реальное ожидание backoff против
+запланированных задержек и стоимость `save_report`/повторной записи/
+`confirm_attempt`; результат — `reports/lab4/benchmark.json`.
 
 ## Правила и ограничения
 

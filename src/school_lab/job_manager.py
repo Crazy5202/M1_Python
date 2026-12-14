@@ -319,11 +319,7 @@ class JobManager:
         ]
         for item in pending:
             job = self.store.find(item.job.job_id)
-            if (
-                job is not None
-                and job.status is JobStatus.QUEUED
-                and job.retry_after_s is None
-            ):
+            if job is not None and job.status is JobStatus.QUEUED and job.retry_after_s is None:
                 self.store.request_cancel(item.job.job_id)
         if failures and self.config.fail_fast:
             raise failures[0]
@@ -610,25 +606,49 @@ class JobManager:
         message: str,
         duration_ms: int | None,
     ) -> None:
-        """Закрыть попытку ошибкой и, если политика разрешает, запланировать повтор."""
+        """Закрыть попытку ошибкой и, если политика разрешает, запланировать повтор.
+
+        Когда повторяемый код исчерпал попытки, итоговый код задания —
+        ``retry_exhausted``: по нему видно, что причина не постоянная, а именно
+        исчерпание бюджета повторов. Код последней фактической ошибки остаётся
+        в журнале, в событии попытки и в диагностическом отчёте.
+        """
         attempt_id = item.attempt.attempt_id
+        attempt_no = item.attempt.attempt_no
+        final_code = code
+        final_message = message
+        if self.policy.exhausts_retries(code, attempt_no):
+            final_code = JobErrorCode.RETRY_EXHAUSTED.value
+            final_message = (
+                f"Повторы исчерпаны: {attempt_no} из {self.policy.max_attempts}; "
+                f"последняя ошибка — {code}"
+            )
         self.store.finish_attempt(
             attempt_id,
             status,
-            error_code=code,
-            error_message=message,
+            error_code=final_code,
+            error_message=final_message,
             duration_ms=duration_ms,
         )
-        self._write_diagnostic(item, code, message)
+        self._write_diagnostic(item, code, message, exhausted=code != final_code)
         self._log(
             item.job,
-            item.attempt.attempt_no,
+            attempt_no,
             "attempt_failed",
             status=status.value,
             duration_ms=duration_ms,
             error_code=code,
         )
-        if self.policy.should_retry(code, item.attempt.attempt_no):
+        if code != final_code:
+            self._log(
+                item.job,
+                attempt_no,
+                "retry_exhausted",
+                status=status.value,
+                duration_ms=duration_ms,
+                error_code=final_code,
+            )
+        if self.policy.should_retry(code, attempt_no):
             retry = self.store.schedule_retry(attempt_id, policy=self.policy)
             self._log(
                 item.job,
@@ -638,11 +658,20 @@ class JobManager:
                 error_code=code,
             )
 
-    def _write_diagnostic(self, item: PendingJob, code: str, message: str) -> None:
+    def _write_diagnostic(
+        self,
+        item: PendingJob,
+        code: str,
+        message: str,
+        *,
+        exhausted: bool = False,
+    ) -> None:
         """Диагностический отчёт неудачной попытки: не канонический.
 
         `processing_error` и `review_required=True` делают ручной разбор
-        видимым машинно, не выдавая сбой за результат анализатора.
+        видимым машинно, не выдавая сбой за результат анализатора. В
+        `processing_error` остаётся фактическая причина попытки, а
+        `retry_exhausted` говорит, что бюджет повторов уже израсходован.
         """
         try:
             finding = Finding(
@@ -651,6 +680,12 @@ class JobManager:
                 evidence=(),
                 explanation=f"Попытка не завершилась: {code}. Требуется ручной разбор.",
             )
+            provenance: dict[str, object] = {
+                "processing_error": code,
+                "stage": "attempt_failed",
+            }
+            if exhausted:
+                provenance["retry_exhausted"] = True
             report = make_report(
                 item.request.submission,
                 item.request.context,
@@ -658,10 +693,7 @@ class JobManager:
                 _analyzer_version(self.registry, item.request.spec.analyzer_id),
                 (finding,),
                 review_required=True,
-                provenance={
-                    "processing_error": code,
-                    "stage": "attempt_failed",
-                },
+                provenance=provenance,
             )
         except (AnalysisFailure, KeyError, ValueError):
             return
